@@ -1,0 +1,41 @@
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Project folders to exclude
+backup/
+template/
+supabase/
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment files (ignore all .env variants incl. .env.prod; keep the committed examples)
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Dependencies (if you add npm later)
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Misc
+*.tmp
+*.bak
+
+# scratch artifacts
+.scratch/
+js/supabase-config.local.js
