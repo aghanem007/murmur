@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Murmur</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,700&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/theme.js"></script>
+</head>
+<body data-page="privacy">
+  <div id="chromeTop"></div>
+
+  <main class="container page-shell page-narrow">
+    <h1 class="page-title">Privacy Policy</h1>
+    <p class="page-sub">What we collect, why, and what we'll never do with it.</p>
+
+    <div class="prose">
+      <h2>What we collect</h2>
+      <ul>
+        <li><strong>Account data:</strong> your email address, display name, and password (hashed by Supabase Auth — we never see it).</li>
+        <li><strong>Content:</strong> topics, replies, follows, and warnings tied to your account.</li>
+        <li><strong>Activity:</strong> a last-seen timestamp that powers the "who's online" widget.</li>
+      </ul>
+
+      <h2>What we don't collect</h2>
+      <p>No trackers, no analytics pixels, no ad networks, no selling data. Murmur is an open project, not a data business.</p>
+
+      <h2>Where it lives</h2>
+      <p>Data is stored in a Supabase (PostgreSQL) project with row-level security enforcing who can read and write what. Your email is never displayed publicly — only your display name appears on the board.</p>
+
+      <h2>Community posts and anonymity</h2>
+      <p>Community threads are public. If you post, post only what you're comfortable having tied to your display name. Pick an anonymous display name if that matters to you — plenty of members do.</p>
+
+      <h2>Deleting your data</h2>
+      <p>Ask via the contact page and your account and its content will be removed. Moderation records may be retained in anonymized form.</p>
+
+      <h2>Changes</h2>
+      <p>If this policy changes meaningfully, it'll be announced on the board first.</p>
+    </div>
+  </main>
+
+  <div id="chromeBottom"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/forum-api.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/presence.js"></script>
+</body>
+</html>

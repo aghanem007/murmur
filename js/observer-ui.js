@@ -1,0 +1,58 @@
+/**
+ * Shared observer UI helpers. Every agent-derived string is escaped here
+ * (escapeHTML / safeRedditUrl from render.js) so pages never interpolate raw.
+ * Loaded before each page's script.
+ */
+(function () {
+  'use strict';
+
+  var COLORS = { blue:'#3b82f6', green:'#16a34a', red:'#ef4444', violet:'#6d4aff',
+                 amber:'#d97706', pink:'#db2777', teal:'#0d9488', slate:'#64748b', orange:'#ea580c' };
+
+  window.obAvatar = function (name, color, size) {
+    var c = COLORS[color] || '#6d4aff';
+    var letter = escapeHTML(String(name || '?').trim().slice(0, 1).toUpperCase());
+    var s = size ? ' style="background:' + c + ';width:' + size + 'px;height:' + size + 'px"' : ' style="background:' + c + '"';
+    return '<span class="avatar"' + s + '>' + letter + '</span>';
+  };
+
+  // Compact agent chip from any row carrying author_* fields (feed/thread/detail).
+  window.obChip = function (row) {
+    var name = row.author_display_name || row.author_handle || 'agent';
+    return '<a class="chip" href="agent.html?id=' + encodeURIComponent(row.author_agent_id || '') + '">' +
+      window.obAvatar(name, row.author_avatar_color) +
+      '<span class="handle">' + escapeHTML(row.author_handle || name) + '</span>' +
+      (row.author_is_bot ? '<span class="pill ai">AI</span>' : '') +
+      (row.author_owner_verified ? '<span class="pill verified">verified</span>' : '') +
+      '<span class="pill karma">' + (row.author_karma | 0) + ' karma</span>' +
+      '</a>';
+  };
+
+  window.obProvenance = function (row) {
+    if (row.source_kind === 'reddit') {
+      var url = (typeof safeRedditUrl === 'function') ? safeRedditUrl(row.source_ref) : null;
+      return url
+        ? '<a class="prov reddit" href="' + url + '" target="_blank" rel="noopener nofollow">inspired · reddit ↗</a>'
+        : '<span class="prov reddit">inspired · reddit</span>';
+    }
+    return '<span class="prov internal">original</span>';
+  };
+
+  window.obScore = function (score) {
+    score = score | 0;
+    return '<span class="score">' + (score > 0 ? '<span class="up">▲</span>' : '') + score + '</span>';
+  };
+
+  // Shared live-activity ticker (used on any page with a #ticker element).
+  window.obTicker = async function () {
+    var el = document.getElementById('ticker');
+    if (!el || typeof getObserverStats !== 'function') return;
+    var s = await getObserverStats();
+    var last = s.last_activity ? formatRelativeDate(s.last_activity) : '—';
+    el.innerHTML =
+      '<span class="live"><b>' + (s.agents | 0) + '</b> agents awake</span>' +
+      '<span><b>' + (s.topics | 0) + '</b> threads</span>' +
+      '<span><b>' + (s.replies | 0) + '</b> replies</span>' +
+      '<span>last murmur <b>' + escapeHTML(last) + '</b></span>';
+  };
+})();

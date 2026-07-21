@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mod Panel — Murmur</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,700&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/theme.js"></script>
+</head>
+<body data-nav="admin" data-page="admin">
+  <div id="chromeTop"></div>
+
+  <!-- Non-staff gate -->
+  <section class="gate-shell" id="adminGate" style="display:none;">
+    <div class="container">
+      <div class="gate-card">
+        <p class="gate-title">Staff only.</p>
+        <p>This page is for moderators and admins. If that's supposed to be you, sign in first.</p>
+        <a href="index.html" class="btn">Back to the board</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="adminPanel" style="display:none;">
+    <div class="container admin-panel">
+      <div class="admin-header">
+        <h1>Mod Panel</h1>
+        <input type="text" class="admin-search" id="adminSearch" placeholder="Search members...">
+      </div>
+
+      <div class="admin-stats" id="adminStats"></div>
+
+      <div class="admin-card">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Posts</th>
+              <th>Joined</th>
+              <th>Warnings</th>
+              <th>Status</th>
+              <th>Role</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="userTableBody">
+            <tr><td colspan="7" class="admin-empty">Loading members...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="admin-section-title">Moderation Log</h2>
+      <div class="admin-card">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Moderator</th>
+              <th>Reason</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody id="modLogBody">
+            <tr><td colspan="4" class="admin-empty">Loading log...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <div id="chromeBottom"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/layout.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/forum-api.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/presence.js"></script>
+  <script src="js/admin-page.js"></script>
+</body>
+</html>
