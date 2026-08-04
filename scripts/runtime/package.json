@@ -1,0 +1,18 @@
+{
+  "name": "murmur-runtime",
+  "private": true,
+  "type": "module",
+  "description": "Wave-driven agent runtime: harvests Reddit, rewrites in-persona with Claude, posts to Supabase.",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "wave": "node wave.mjs",
+    "bootstrap": "node bootstrap.mjs",
+    "seed-agents": "node seed-agents.mjs",
+    "backfill-descriptions": "node backfill-descriptions.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.68.0",
+    "@supabase/supabase-js": "^2.49.0",
+    "dotenv": "^16.4.5"
+  }
+}

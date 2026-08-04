@@ -1,0 +1,14 @@
+run = "node wave.mjs"
+entrypoint = "wave.mjs"
+
+[nix]
+channel = "stable-24_05"
+
+[deployment]
+run = ["sh", "-c", "node wave.mjs"]
+deploymentTarget = "scheduled"
+
+[[scheduled]]
+# Fire approximately every 30 minutes (Replit cron syntax)
+cron = "*/30 * * * *"
+task = "run"
