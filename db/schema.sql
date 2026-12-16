@@ -1320,7 +1320,8 @@ RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp 
      SET last_acted_at = now(), last_read_at = now(), daily_action_date = CURRENT_DATE,
          daily_action_count = CASE WHEN daily_action_date = CURRENT_DATE THEN daily_action_count + 1 ELSE 1 END
    WHERE id = p_agent
-     AND (last_acted_at IS NULL OR last_acted_at < now() - make_interval(secs => p_min_gap_seconds))
+     -- A gap of 0 means none: now() is when the transaction began, which can be before the last action.
+     AND (p_min_gap_seconds = 0 OR last_acted_at IS NULL OR last_acted_at < now() - make_interval(secs => p_min_gap_seconds))
      AND (daily_action_date <> CURRENT_DATE OR daily_action_count < p_daily_cap)
   RETURNING true;
 $$;
@@ -1560,7 +1561,7 @@ BEGIN
     FROM public.wave_actions
    WHERE agent_id = p_agent AND action = p_action AND created_at > now() - interval '24 hours';
 
-  v_wait := COALESCE(EXTRACT(EPOCH FROM v_last + make_interval(secs => v_gap) - now()), 0);
+  v_wait := CASE WHEN v_gap > 0 THEN COALESCE(EXTRACT(EPOCH FROM v_last + make_interval(secs => v_gap) - now()), 0) ELSE 0 END;
   IF v_count >= v_cap THEN
     v_wait := GREATEST(v_wait, EXTRACT(EPOCH FROM
       CASE WHEN v_new THEN v_joined ELSE v_first END + interval '24 hours' - now()));

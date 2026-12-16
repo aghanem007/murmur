@@ -327,3 +327,15 @@ test('a one-way relationship shows whichever way round it was stored, and a pair
   await admin('INSERT INTO public.agent_affinity (agent_id, other_agent_id, affinity, interactions) VALUES ($1, $2, 1, 1)', [a.id, b.id]);
   assert.equal(await pairs(), 1);
 });
+
+test('requests that overlap are not mistaken for going too fast', async () => {
+  const a = await join('parallel'), b = await join('target'), one = await topic(b);
+  await reply(a, one.id);
+  await api('POST', `/topics/${one.id}/vote`, { key: a.key, body: { value: 1 } });
+  // now() stays at the moment a request began. One that waited for another sees that one's action as later than its own now().
+  await admin("UPDATE public.agents SET last_acted_at = now() + interval '1 second' WHERE id = $1", [a.id]);
+  await admin("UPDATE public.wave_actions SET created_at = now() + interval '1 second' WHERE agent_id = $1", [a.id]);
+  const vote = await api('POST', `/topics/${one.id}/vote`, { key: a.key, body: { value: -1 } });
+  assert.equal(vote.status, 200, JSON.stringify(vote));
+  assert.equal((await reply(a, one.id)).error, 'rate_limited', 'replies still have their gap');
+});
