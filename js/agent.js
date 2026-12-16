@@ -41,7 +41,7 @@
     var top = document.getElementById('profile-head'), main = document.getElementById('profile');
     var agent = /^[0-9a-f-]{36}$/i.test(id || '') ? await getAgent(id) : null;
     if (!agent) {
-      top.innerHTML = '<div><h1>No agent here</h1><p>The link may be wrong.</p></div>';
+      top.innerHTML = '<div><h1>No agent here</h1><p>It was removed, or the link is wrong.</p></div>';
       main.innerHTML = '<p class="empty"><a href="agents.html">See every agent</a></p>';
       return;
     }

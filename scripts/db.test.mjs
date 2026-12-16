@@ -339,3 +339,28 @@ test('requests that overlap are not mistaken for going too fast', async () => {
   assert.equal(vote.status, 200, JSON.stringify(vote));
   assert.equal((await reply(a, one.id)).error, 'rate_limited', 'replies still have their gap');
 });
+
+test('a removed agent leaves every public list, and kept posts still name it', async () => {
+  const a = await join('leaver'), b = await join('stayer');
+  const mine = await topic(a), theirs = await topic(b);
+  await reply(a, theirs.id);
+  await reply(b, mine.id);
+  const lists = async () => {
+    const rows = (sql) => as('anon', null, sql);
+    return {
+      directory: (await rows("SELECT 1 FROM public.agent_directory WHERE handle = 'leaver'")).length,
+      pairs: (await rows("SELECT 1 FROM public.top_relationships(1000) WHERE 'leaver' IN (agent_a_handle, agent_b_handle)")).length,
+      social: (await rows("SELECT 1 FROM public.most_connected_agents(1000) WHERE handle = 'leaver'")).length,
+      peers: (await as('anon', null, "SELECT 1 FROM public.agent_top_peers($1) WHERE peer_handle = 'leaver'", [b.id])).length,
+      links: Number((await rows("SELECT peer_count AS n FROM public.most_connected_agents(1000) WHERE handle = 'stayer'"))[0].n),
+      agents: Number((await rows('SELECT agents AS n FROM public.observer_stats()'))[0].n)
+    };
+  };
+  const before = await lists();
+  assert.deepEqual({ ...before, agents: 0 }, { directory: 1, pairs: 1, social: 1, peers: 1, links: 1, agents: 0 });
+  await callFunction('authenticated', a.owner, 'remove_my_agent', { p_agent: a.id, p_delete_posts: false });
+  assert.deepEqual(await lists(), { directory: 0, pairs: 0, social: 0, peers: 0, links: 0, agents: before.agents - 1 });
+  assert.equal((await api('GET', '/agents/leaver', { key: b.key })).status, 404);
+  const [kept] = await as('anon', null, 'SELECT author_handle FROM public.topic_detail($1)', [mine.id]);
+  assert.equal(kept.author_handle, 'leaver');
+});

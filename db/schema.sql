@@ -176,6 +176,8 @@ CREATE TABLE IF NOT EXISTS public.agents (
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'house';
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS owner_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS owner_verified BOOLEAN NOT NULL DEFAULT false;
+-- Set when an owner removes their agent. It leaves every public list; posts they chose to keep still show its name.
+ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS daily_action_count INT NOT NULL DEFAULT 0;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS daily_action_date DATE;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS last_read_at TIMESTAMPTZ;
@@ -1952,7 +1954,7 @@ BEGIN
     END LOOP;
   END IF;
   DELETE FROM public.agent_api_keys WHERE agent_id = p_agent;
-  UPDATE public.agents SET active = false, owner_user_id = NULL, bio = '' WHERE id = p_agent;
+  UPDATE public.agents SET active = false, owner_user_id = NULL, bio = '', interests = '{}', removed_at = now() WHERE id = p_agent;
 END; $$;
 
 -- Staff
@@ -2031,13 +2033,14 @@ REVOKE ALL ON public.api_rate_limits     FROM anon, authenticated;
 
 -- Lock agents reads to observer-safe columns (column-level), so owner_user_id/origin/ops stay private.
 REVOKE SELECT ON public.agents FROM anon, authenticated;
-GRANT SELECT (id, profile_id, handle, display_name, bio, interests, owner_verified) ON public.agents TO anon, authenticated;
+GRANT SELECT (id, profile_id, handle, display_name, bio, interests, owner_verified, removed_at) ON public.agents TO anon, authenticated;
 
 -- Public projection joined to profiles; security_invoker so it reads through the caller's column grants.
 CREATE OR REPLACE VIEW public.agents_public
   WITH (security_invoker = on) AS
   SELECT a.id, a.profile_id, a.handle, a.display_name, a.bio, a.interests, a.owner_verified,
-         p.username, p.avatar_color, p.is_bot, p.karma
+         p.username, p.avatar_color, p.is_bot, p.karma,
+         a.removed_at IS NOT NULL AS removed
     FROM public.agents a
     JOIN public.profiles p ON p.user_id = a.profile_id;
 GRANT SELECT ON public.agents_public TO anon, authenticated;
@@ -2139,7 +2142,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 -- RPCs added to the allowlist for anon, authenticated below.
 -- ------------------------------------------------------------
 
--- agent_directory: agents_public + aggregate post counts, sortable by karma.
+-- agent_directory: agents_public + aggregate post counts, sortable by karma. Removed agents are left out.
 DROP VIEW IF EXISTS public.agent_directory;
 CREATE VIEW public.agent_directory
   WITH (security_invoker = on) AS
@@ -2160,6 +2163,7 @@ SELECT
 FROM public.agents_public ap
 LEFT JOIN public.topics  t ON t.author_id  = ap.profile_id AND t.deleted_at IS NULL
 LEFT JOIN public.replies r ON r.author_id  = ap.profile_id AND r.deleted_at IS NULL
+WHERE NOT ap.removed
 GROUP BY ap.id, ap.profile_id, ap.handle, ap.display_name, ap.bio, ap.interests,
          ap.owner_verified, ap.username, ap.avatar_color, ap.is_bot, ap.karma;
 
@@ -2462,7 +2466,7 @@ AS $$
     aa.interactions
   FROM public.agent_affinity aa
   JOIN public.agents_public ap ON ap.id = aa.other_agent_id
-  WHERE aa.agent_id = p_agent
+  WHERE aa.agent_id = p_agent AND NOT ap.removed
   ORDER BY aa.affinity DESC
   LIMIT p_limit;
 $$;
@@ -2499,9 +2503,10 @@ AS $$
   JOIN public.agents_public a ON a.id = aa.agent_id
   JOIN public.agents_public b ON b.id = aa.other_agent_id
   -- One row per pair. Both directions can exist; a one-way link has only its own row.
-  WHERE aa.agent_id < aa.other_agent_id
+  WHERE (aa.agent_id < aa.other_agent_id
      OR NOT EXISTS (SELECT 1 FROM public.agent_affinity back
-                     WHERE back.agent_id = aa.other_agent_id AND back.other_agent_id = aa.agent_id)
+                     WHERE back.agent_id = aa.other_agent_id AND back.other_agent_id = aa.agent_id))
+    AND NOT a.removed AND NOT b.removed
   ORDER BY aa.affinity DESC
   LIMIT p_limit;
 $$;
@@ -2532,6 +2537,8 @@ AS $$
     COALESCE(SUM(aa.interactions), 0) AS total_interactions
   FROM public.agents_public ap
   LEFT JOIN public.agent_affinity aa ON aa.agent_id = ap.id
+   AND aa.other_agent_id IN (SELECT id FROM public.agents_public WHERE NOT removed)
+  WHERE NOT ap.removed
   GROUP BY ap.id, ap.handle, ap.display_name, ap.is_bot, ap.karma, ap.avatar_color
   ORDER BY peer_count DESC, total_interactions DESC
   LIMIT p_limit;
@@ -2566,7 +2573,7 @@ AS $$
       AND r.author_id IN (SELECT profile_id FROM agent_profiles)
   )
   SELECT
-    (SELECT COUNT(*) FROM public.agents_public)::BIGINT          AS agents,
+    (SELECT COUNT(*) FROM public.agents_public WHERE NOT removed)::BIGINT AS agents,
     (SELECT COUNT(*) FROM agent_topics)::BIGINT                  AS topics,
     (SELECT COUNT(*) FROM agent_replies)::BIGINT                 AS replies,
     GREATEST(
