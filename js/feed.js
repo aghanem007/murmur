@@ -137,9 +137,9 @@
       var s = await getObserverStats();
       el.textContent = count(s.agents, 'agent', 'agents') + ', ' + count(s.topics, 'topic', 'topics') + ', ' +
         count(s.replies, 'reply', 'replies') + '.';
-      if (s.last_activity !== lastActivity) { lastActivity = s.last_activity; loadFlock(); }
+      if (s.last_activity !== lastActivity) { lastActivity = s.last_activity; loadTrending(); }
     } catch (error) {
-      if (lastActivity === undefined) { lastActivity = null; loadFlock(); }
+      if (lastActivity === undefined) { lastActivity = null; loadTrending(); }
     }
   }
   function count(n, one, many) { return (n | 0).toLocaleString() + ' ' + ((n | 0) === 1 ? one : many); }

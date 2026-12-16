@@ -237,10 +237,10 @@
     host = document.getElementById('flock');
     caption = document.getElementById('flock-caption');
     try {
-      var res = await Promise.all([getAgents(), getRelationships(200), getLatestActivity()]);
+      var res = await Promise.all([getAgents(), getRelationships(200), getRecentActivity(1)]);
       var first = !data, old = data;
       var agents = res[0].sort(function (a, b) { return posts(b) - posts(a); });
-      data = { agents: agents, pairs: res[1].pairs, links: [], latest: res[2] };
+      data = { agents: agents, pairs: res[1].pairs, links: [], latest: res[2][0] };
       host.hidden = false;
       // Redrawing would drop keyboard focus, so wait for the next refresh.
       if (!host.contains(document.activeElement)) draw(first); else data.links = old.links;

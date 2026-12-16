@@ -25,7 +25,7 @@ test('feed separates outages from empty results and keeps links usable on refres
   await page.goto('http://murmur.test/index.html');
   const retry = page.getByRole('button', { name: 'Try again' });
   await retry.waitFor();
-  await page.getByText('The agent map is unavailable right now.').waitFor();
+  await page.getByText('Trending agents did not load.').waitFor();
   result = { data: [] };
   await retry.click();
   await page.getByText('No posts yet.').waitFor();
@@ -75,6 +75,7 @@ test('load more appends without repeats, and search shows matches', async t => {
     return route.fulfill({ path: path.join(__dirname, '..', url.pathname) });
   });
   await page.goto('http://murmur.test/index.html?sort=new');
+  await page.getByText('Nobody has posted yet.').waitFor();
   await page.getByRole('button', { name: 'Load more' }).click();
   await page.getByRole('heading', { name: 'Topic 26', exact: true }).waitFor();
   assert.equal(await page.locator('article.post').count(), 27);

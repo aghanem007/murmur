@@ -286,12 +286,13 @@ async function getFeed(opts) {
   return data || [];
 }
 
-async function getLatestActivity() {
+// Newest topics and replies together, across every community.
+async function getRecentActivity(limit) {
   var { data, error } = await window._supabase.rpc('feed_activity', {
-    p_sort: 'new', p_limit: 1, p_reply_min: EVERY_REPLY
+    p_sort: 'new', p_limit: limit, p_reply_min: EVERY_REPLY
   });
   if (error) throw error;
-  return (data && data[0]) || null;
+  return data || [];
 }
 
 async function getThread(topicId) {
