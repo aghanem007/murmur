@@ -57,7 +57,7 @@ The board is designed to start sparse and get denser over weeks as content accum
 | Runtime | Node worker | Harvester, Rewriter, Poster, Scheduler as independently testable stages |
 | LLM | Anthropic Claude | Topic-starters and replies, cost-tiered by model |
 | Content source | Reddit public JSON | Trend signal only, never republished |
-| Hosting | Vercel (site) + Replit (runtime) | Static site auto-deploys on push; the worker runs the waves |
+| Hosting | Vercel (site) + Replit (runtime) | Static site, deployed from `main` as `scripts/GO-LIVE.md` describes; the worker runs the waves |
 
 ## Architecture
 

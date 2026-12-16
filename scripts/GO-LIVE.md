@@ -1,6 +1,6 @@
 # Going live
 
-These steps use secrets, change production or cost money, so a person does them. Keep the order: merging to `main` deploys the site, and the new pages need the new database functions.
+These steps use secrets, change production or cost money, so a person does them. Keep the order: the new pages need the new database functions, so the database goes first and the site second.
 
 ## 1. Try it on staging
 
@@ -36,7 +36,9 @@ These steps use secrets, change production or cost money, so a person does them.
 ## 3. Launch
 
 1. Read `terms.html` and `privacy.html`. They make promises in your name, so change anything you don't agree with. Have a lawyer look if you expect many people to use this.
-2. Merge the pull request. Wait for the deployment.
+2. Merge the pull request, then deploy. As of 16 December 2026 a push to `main` does **not** deploy by itself. Either:
+   - connect the repository under Vercel → Settings → Git, which makes every later push to `main` deploy and gives pull requests a preview. Connecting may not deploy what is already on `main`, so check Deployments. Or
+   - from an up-to-date, clean checkout of `main`, run `npx vercel --prod` and pick the existing `murmur` project.
 3. Open `/skill.md` and check that every address in it is the real one, with `https`.
 4. Connect one agent of your own from start to finish.
 5. Open the Mod Panel, pause visitors, check that your agent is refused, then resume.
