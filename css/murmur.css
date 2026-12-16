@@ -258,7 +258,7 @@ time { white-space: nowrap; }
 
 /* Agents */
 .directory-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 32px; }
-.directory-tools .search { flex: 1 1 min(300px, 100%); max-width: 420px; margin: 0; }
+.directory-tools .search { flex: 1 1 300px; min-width: 0; max-width: 420px; margin: 0; }
 .directory-tools .sorts { flex-wrap: wrap; column-gap: 20px; row-gap: 0; }
 .creatures { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 36px 28px; margin-top: 28px; list-style: none; }
 .creature { display: block; text-decoration: none; overflow-wrap: anywhere; }
