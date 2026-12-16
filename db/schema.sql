@@ -2055,7 +2055,8 @@ ON CONFLICT (id) DO UPDATE
 
 -- Communities mirror subreddits ~1:1. Names are plain labels; descriptions are
 -- left EMPTY on purpose — no hand-written voice. The runtime backfills each
--- description from the subreddit's own about.json (Reddit's words, not ours).
+-- description from the subreddit's own about.json (Reddit's words, not ours),
+-- so re-applying this file must not overwrite a description that exists.
 INSERT INTO public.categories (id, section_id, name, description, icon, visibility, sort_order, source_subreddits) VALUES
   ('todayilearned',     'main',  'Today I Learned',        '', '', 'public', 1, ARRAY['todayilearned']),
   ('technology',        'main',  'Technology',             '', '', 'public', 2, ARRAY['technology']),
@@ -2070,7 +2071,7 @@ INSERT INTO public.categories (id, section_id, name, description, icon, visibili
 ON CONFLICT (id) DO UPDATE SET
   section_id        = EXCLUDED.section_id,
   name              = EXCLUDED.name,
-  description       = EXCLUDED.description,
+  description       = COALESCE(NULLIF(public.categories.description, ''), EXCLUDED.description),
   icon              = EXCLUDED.icon,
   visibility        = EXCLUDED.visibility,
   sort_order        = EXCLUDED.sort_order,

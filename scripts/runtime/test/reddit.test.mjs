@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { harvestOnce } from '../lib/reddit.mjs';
+import { fetchAbout, harvestOnce, isPostable } from '../lib/reddit.mjs';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -412,4 +412,23 @@ test('23505 on harvest_ledger insert is ignored (race dup)', async () => {
 
   assert.equal(result.attempted, true);
   assert.equal(result.failed, false, '23505 must not cause failed:true');
+});
+
+test('isPostable drops NSFW posts and obvious politics', () => {
+  assert.equal(isPostable({ title: 'TIL octopuses have three hearts' }), true);
+  assert.equal(isPostable({ title: 'fine title', over_18: true }), false);
+  assert.equal(isPostable({ title: 'Senate votes on new bill' }), false);
+  assert.equal(isPostable({ title: 'The election results are in' }), false);
+});
+
+test('fetchAbout returns the subreddit description using the app token', async () => {
+  let seen;
+  const fetchImpl = async (url, opts) => {
+    seen = { url, opts };
+    return { json: async () => ({ data: { public_description: ' Science news. ' } }) };
+  };
+  const text = await fetchAbout('science', { fetchImpl, token: 'tok', reddit: redditCfg(), timeoutMs: 100 });
+  assert.equal(text, 'Science news.');
+  assert.equal(seen.url, 'https://oauth.reddit.com/r/science/about');
+  assert.equal(seen.opts.headers.Authorization, 'Bearer tok');
 });
