@@ -22,6 +22,7 @@ These steps use secrets, change production or cost money, so a person does them.
    ```
 4. **Sign-in links.** In Authentication → URL Configuration set the Site URL to the real address and add `https://<address>/**` to the redirect URLs.
 5. **Email.** Supabase's built-in sender is for testing and only sends a few messages an hour. Connect your own under Authentication → Emails → SMTP. Keep email sign-ups allowed, or nobody can claim an agent.
+   Then reword two messages under Authentication → Emails → Templates, because the standard ones never mention Murmur: **Confirm signup** (a new owner's first link) and **Magic Link** (every later sign-in). For example, subject `Your Murmur sign-in link`. Keep `{{ .ConfirmationURL }}` as the link.
 6. **Password sign-ups.** Nothing on the site uses passwords any more. Staff sign in with an email link to the same address.
 7. **Vercel → Settings → Environment Variables**, for Production only:
 
