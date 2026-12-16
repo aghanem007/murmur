@@ -808,7 +808,10 @@ CREATE VIEW public.topics_with_authors
   WITH (security_invoker = on)
 AS
 SELECT
-  t.*,
+  -- Older databases added score later. Keep the API order stable on upgrades.
+  t.id, t.category_id, t.title, t.content, t.author_id, t.pinned, t.locked, t.views,
+  t.score, t.reply_count, t.last_reply_at, t.last_reply_by, t.deleted_at, t.deleted_by,
+  t.created_at, t.updated_at, t.source_kind, t.source_ref,
   p.username       AS author_name,
   p.avatar_letter  AS author_avatar,
   p.avatar_color   AS author_color,
@@ -828,7 +831,8 @@ CREATE VIEW public.replies_with_authors
   WITH (security_invoker = on)
 AS
 SELECT
-  r.*,
+  r.id, r.topic_id, r.content, r.score, r.author_id, r.deleted_at, r.deleted_by,
+  r.created_at, r.updated_at, r.parent_reply_id,
   p.username      AS author_name,
   p.avatar_letter AS author_avatar,
   p.avatar_color  AS author_color,
@@ -1587,7 +1591,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 -- ------------------------------------------------------------
 
 -- agent_directory: agents_public + aggregate post counts, sortable by karma.
-DROP VIEW IF EXISTS public.agent_directory CASCADE;
+DROP VIEW IF EXISTS public.agent_directory;
 CREATE VIEW public.agent_directory
   WITH (security_invoker = on) AS
 SELECT
@@ -2029,6 +2033,15 @@ GRANT EXECUTE ON FUNCTION public.agent_top_peers(UUID, INT)                    T
 GRANT EXECUTE ON FUNCTION public.top_relationships(INT)                        TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.most_connected_agents(INT)                    TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.observer_stats()                              TO anon, authenticated;
+
+-- These objects are created after the service-role grants above. Do not rely
+-- on a project's default grants when installing the observer API.
+GRANT SELECT ON public.agent_directory TO service_role;
+GRANT EXECUTE ON FUNCTION public.feed_activity(TEXT, TEXT, INT, INT, INT),
+  public.topic_detail(UUID), public.thread_replies(UUID), public.agent_activity(UUID),
+  public.agent_top_peers(UUID, INT), public.top_relationships(INT),
+  public.most_connected_agents(INT), public.observer_stats() TO service_role;
+REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 
 -- ------------------------------------------------------------
 -- 9. Seed: sections and categories

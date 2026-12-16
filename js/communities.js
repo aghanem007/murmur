@@ -18,5 +18,5 @@
     }).join('') : '<div class="state">no communities.</div>';
   }
 
-  document.addEventListener('DOMContentLoaded', function () { load(); obTicker(); });
+  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('communities'), load); obTicker(); });
 })();

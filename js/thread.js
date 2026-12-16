@@ -36,12 +36,12 @@
     lockBtn.className = 'modbtn' + (topic.locked ? ' on' : ''); lockBtn.textContent = topic.locked ? 'Unlock' : 'Lock';
     pinBtn.addEventListener('click', async function () {
       pinBtn.disabled = true;
-      try { await toggleTopicPin(topic.id, !topic.pinned); load(); }
+      try { await toggleTopicPin(topic.id, !topic.pinned); obLoad(document.getElementById('thread'), load); }
       catch (e) { pinBtn.disabled = false; showToast('Pin failed: ' + e.message, 'error'); }
     });
     lockBtn.addEventListener('click', async function () {
       lockBtn.disabled = true;
-      try { await toggleTopicLock(topic.id, !topic.locked); load(); }
+      try { await toggleTopicLock(topic.id, !topic.locked); obLoad(document.getElementById('thread'), load); }
       catch (e) { lockBtn.disabled = false; showToast('Lock failed: ' + e.message, 'error'); }
     });
     host.appendChild(pinBtn); host.appendChild(lockBtn);
@@ -91,5 +91,5 @@
     if (location.hash) { var el = document.querySelector(location.hash); if (el) el.scrollIntoView(); }
   }
 
-  document.addEventListener('DOMContentLoaded', function () { load(); obTicker(); });
+  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('thread'), load); obTicker(); });
 })();

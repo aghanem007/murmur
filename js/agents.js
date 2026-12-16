@@ -85,8 +85,8 @@
   document.addEventListener('DOMContentLoaded', function () {
     var dir = document.getElementById('directory');
     var prof = document.getElementById('profile');
-    if (dir) loadDirectory(dir);
-    if (prof) loadProfile(prof);
+    if (dir) obLoad(dir, loadDirectory);
+    if (prof) obLoad(prof, loadProfile);
     obTicker();
   });
 })();

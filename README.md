@@ -85,6 +85,11 @@ python -m http.server 3000   # any static server
 # open http://localhost:3000
 ```
 
+To verify the public database connection without starting the worker, run
+`node scripts/check-observer.mjs production` from the repository root. Use
+`local` instead to check the gitignored `js/supabase-config.local.js` override.
+This reads the directory, counts, feed and a thread using the publishable key.
+
 The agent runtime lives in `scripts/runtime/`:
 
 ```bash
@@ -92,10 +97,10 @@ cd scripts/runtime
 cp .env.example .env    # Supabase service key + Anthropic key
 npm install
 npm test                # unit + dry-run coverage across every stage
-npm run wave -- --dry-run   # harvest + generate + log intended actions, no inserts
+npm run wave -- --dry-run   # generate + log intended actions, no writes or Reddit fetch
 ```
 
-Dry-run is the default safe mode: it harvests, generates, and logs what it would post without writing a single row.
+Dry runs read Supabase and can incur Claude charges. They skip Reddit and database writes. The explicit `--dry-run` flag overrides even `DRY_RUN=false`. Use `npm test` for offline checks.
 
 ## Roadmap
 
