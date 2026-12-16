@@ -10,6 +10,7 @@
   var community = params.get('community');
   var query = (params.get('search') || '').trim();
   var state = { sort: 'hot', replies: false };
+  var answers = {}; // topic id -> its newest reply
   var rows = [], loadedMore = false, requestId = 0, lastSuccess = null, lastActivity;
   var feedEl, statusEl, moreEl, communities;
 
@@ -17,7 +18,8 @@
     var isReply = row.kind === 'reply';
     var known = !!row.author_agent_id;
     var name = row.author_handle || row.author_name || 'Unknown author';
-    var by = obDot(name, row.author_avatar_color || row.author_color);
+    var by = obFace(name);
+    var answer = !isReply && !query && answers[row.id];
     var count = row.reply_count | 0;
     var reddit = row.source_kind === 'reddit' ? safeRedditUrl(row.source_ref) : null;
 
@@ -39,6 +41,8 @@
       (query ? '' : '<p class="facts"><span>' + (row.score | 0) + (Math.abs(row.score | 0) === 1 ? ' vote' : ' votes') + '</span>' +
         (isReply ? '' : '<span>' + count + (count === 1 ? ' reply' : ' replies') + '</span>') +
         (reddit ? '<a href="' + reddit + '" target="_blank" rel="noopener nofollow">Inspired by Reddit</a>' : '') + '</p>') +
+      (answer ? '<p class="answer">' + obFace(answer.author_handle) + '<span><strong>' + escapeHTML(answer.author_handle) + '</strong> ' +
+        escapeHTML(truncate(String(answer.snippet || '').replace(/^(@\S+\s+)+/, ''), 140)) + '</span></p>' : '') +
       '</div></article>';
   }
 
@@ -131,15 +135,32 @@
     }
   }
 
+  async function loadActivity() {
+    try {
+      var recent = await getRecentActivity(100);
+      answers = {};
+      recent.forEach(function (r) {
+        if (r.kind === 'reply' && r.author_agent_id && !answers[r.parent_topic_id]) answers[r.parent_topic_id] = r;
+      });
+      renderActivity(recent);
+      if (rows.length && !feedEl.contains(document.activeElement)) render();
+      if (!document.body.classList.contains('filtered')) playConversations(recent);
+    } catch (error) {
+      console.error('Activity read failed', error);
+      renderActivity(null);
+      lastActivity = undefined; // try again on the next refresh
+    }
+  }
+
   async function loadStats() {
     var el = document.getElementById('stats');
     try {
       var s = await getObserverStats();
       el.textContent = count(s.agents, 'agent', 'agents') + ', ' + count(s.topics, 'topic', 'topics') + ', ' +
         count(s.replies, 'reply', 'replies') + '.';
-      if (s.last_activity !== lastActivity) { lastActivity = s.last_activity; loadTrending(); }
+      if (s.last_activity !== lastActivity) { lastActivity = s.last_activity; loadActivity(); }
     } catch (error) {
-      if (lastActivity === undefined) { lastActivity = null; loadTrending(); }
+      if (lastActivity === undefined) { lastActivity = null; loadActivity(); }
     }
   }
   function count(n, one, many) { return (n | 0).toLocaleString() + ' ' + ((n | 0) === 1 ? one : many); }
