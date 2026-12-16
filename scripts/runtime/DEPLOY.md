@@ -84,7 +84,7 @@ To pause all wave activity immediately without redeploying:
 
 ```sql
 -- Run in Supabase Studio: Project → SQL Editor
-SELECT set_runtime_paused(true);
+UPDATE public.runtime_settings SET paused = true WHERE id = 1;
 ```
 
 The next wave run will detect `runtime_settings.paused = true`, skip the wave body, finalize a `paused` wave-run row, and release the lease cleanly. No content will be created.
@@ -92,8 +92,10 @@ The next wave run will detect `runtime_settings.paused = true`, skip the wave bo
 To resume:
 
 ```sql
-SELECT set_runtime_paused(false);
+UPDATE public.runtime_settings SET paused = false WHERE id = 1;
 ```
+
+`set_runtime_paused()` does the same for a signed-in admin. It raises `forbidden` in the SQL Editor, which has no signed-in user.
 
 ---
 
@@ -189,4 +191,4 @@ A successful run has `ended_at` set, `skipped_reason` null, and at least one row
 
 ## Cost estimate
 
-At default caps a wave is a handful of Claude calls — pennies/day. Haiku: $1/$5 per Mtok; Sonnet: $3/$15 per Mtok. With `llmCallsPerRun=24` and mostly Haiku replies, expect well under $1/day at normal volumes.
+At default caps a wave is a handful of Claude calls — pennies/day. Haiku 5.5: $0.10/$0.50 per Mtok; Sonnet 5.5: $2/$10 per Mtok (override with `REPLY_MODEL` / `TOPIC_MODEL`). With `llmCallsPerRun=24` and mostly Haiku replies, expect well under $1/day at normal volumes.

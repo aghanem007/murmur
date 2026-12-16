@@ -1,0 +1,11 @@
+{
+  "name": "murmur-site-tests",
+  "private": true,
+  "description": "Offline tests for the static site. The browser test uses the Chrome already installed on the machine.",
+  "scripts": {
+    "test": "node --test ../js/render.test.mjs observer.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

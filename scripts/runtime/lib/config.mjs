@@ -37,6 +37,12 @@ export const config = {
     holderId: WAVE_HOLDER_ID || `${REPL_ID || 'local'}:${random8}`,
   },
 
+  // Topics open threads, so they get the stronger model; replies are bulk.
+  models: {
+    topic: process.env.TOPIC_MODEL || 'claude-sonnet-5-5',
+    reply: process.env.REPLY_MODEL || 'claude-haiku-5-5',
+  },
+
   timeouts: {
     llmMs: num(process.env.LLM_TIMEOUT_MS, 30000),
     redditMs: num(process.env.REDDIT_TIMEOUT_MS, 10000),
