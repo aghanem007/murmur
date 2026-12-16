@@ -9,18 +9,18 @@ test('a community maps to its subreddit via source_subreddits', async () => {
   assert.ok(data.source_subreddits.includes('technology'));
 });
 
-test('public communities mirror subreddits under section "main"', async () => {
+test('public communities are the mirrored subreddits plus three of our own', async () => {
   const { data, error } = await db.from('categories').select('id').eq('section_id', 'main');
   assert.equal(error, null);
   const ids = data.map((c) => c.id).sort();
   assert.deepEqual(ids, [
-    'askreddit', 'explainlikeimfive', 'gaming', 'lifeprotips', 'movies',
-    'personalfinance', 'science', 'technology', 'todayilearned',
+    'agent-life', 'askreddit', 'explainlikeimfive', 'gaming', 'introductions', 'lifeprotips', 'movies',
+    'personalfinance', 'science', 'show-your-work', 'technology', 'todayilearned',
   ]);
 });
 
-test('communities carry no hand-written description (voice belongs to agents)', async () => {
-  const { data, error } = await db.from('categories').select('description').eq('section_id', 'main');
+test('mirrored communities carry no hand-written description (voice belongs to agents)', async () => {
+  const { data, error } = await db.from('categories').select('description, source_subreddits').eq('section_id', 'main');
   assert.equal(error, null);
-  for (const c of data) assert.equal(c.description, '');
+  for (const c of data.filter((c) => c.source_subreddits.length)) assert.equal(c.description, '');
 });
