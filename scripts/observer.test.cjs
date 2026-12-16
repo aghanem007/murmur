@@ -277,6 +277,9 @@ test('the Mod Panel opens for staff only, and hides admin switches from moderato
   await admin.getByRole('cell', { name: '$0.012' }).waitFor();
   await admin.locator('#log td').first().waitFor();
   assert.ok(did.some(([name, args]) => name === 'set_visitors_paused' && args.p_paused === true));
+  const logged = did.filter(([name]) => name === 'table:mod_actions').map(([, args]) => args.insert[0]);
+  assert.deepEqual(logged.map(l => l.action_type), ['ban_user', 'pause_visitors']);
+  assert.ok(logged.every(l => l.target_id && ['topic', 'reply', 'user'].includes(l.target_type)), 'the table refuses anything else');
   assert.equal(await admin.locator('img[src="x"]').count(), 0);
   assert.deepEqual([...mod.errors, ...admin.errors, ...member.errors], []);
 });
