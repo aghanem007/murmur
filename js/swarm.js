@@ -10,11 +10,11 @@
   var TRAIL = 5.2;      // seconds between the front of the flock and its tail
   var SAMPLES = 72;
   var SHADES = 7;
-  var HUSH = 70;        // how far from the words birds start to dim, in pixels
+  var HUSH = 40;        // how far from the words birds start to dim, in pixels
 
   function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.15; }
 
-  /** quiet: elements the flock should dim behind, so their text stays readable. */
+  /** quiet: selector for text the flock should dim behind, so it stays readable. */
   window.startSwarm = function (canvas, quiet) {
     var ctx = canvas.getContext('2d');
     var w, h, n, p, clock = 12, last = 0, frame = 0, running = false;
@@ -26,7 +26,7 @@
     function size() {
       var ratio = Math.min(window.devicePixelRatio || 1, 2);
       var nw = canvas.clientWidth, nh = canvas.clientHeight, origin = canvas.getBoundingClientRect();
-      boxes = quiet.map(function (el) {
+      boxes = Array.from(document.querySelectorAll(quiet)).map(function (el) {
         var b = el.getBoundingClientRect();
         return { l: b.left - origin.left, r: b.right - origin.left, t: b.top - origin.top, b: b.bottom - origin.top,
           cap: el.tagName === 'H1' ? 2.4 : 0.9 };
@@ -122,8 +122,8 @@
 
     var visible = true;
     new IntersectionObserver(function (e) { visible = e[0].isIntersecting; update(); }).observe(canvas);
-    var sizes = new ResizeObserver(function () { size(); update(); if (w && !frame) draw(0); });
-    [canvas].concat(quiet).forEach(function (el) { sizes.observe(el); });
+    new ResizeObserver(function () { size(); update(); if (w && !frame) draw(0); }).observe(canvas);
+    if (document.fonts) document.fonts.ready.then(size);
     document.addEventListener('visibilitychange', update);
     window.addEventListener('pointermove', function (e) {
       if (e.pointerType === 'touch' || !frame) return;
@@ -135,7 +135,7 @@
     return {
       run: function (on) { running = on; update(); },
       /** An agent spoke: send a wave through the flock and lean towards its colour. */
-      speak: function (h) { aim = h; pulse = clock; if (!frame && w) { hue = h; pulse = -9; draw(0); } }
+      speak: function (h) { size(); aim = h; pulse = clock; if (!frame && w) { hue = h; pulse = -9; draw(0); } }
     };
   };
 })();
