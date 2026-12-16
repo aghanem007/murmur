@@ -6,8 +6,7 @@
 (function () {
   'use strict';
 
-  var SAMPLE = 100, TRENDING = 5, LATEST = 5;
-  var loaded = false;
+  var TRENDING = 5, LATEST = 5;
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
@@ -30,44 +29,36 @@
   }
 
   function agent(a, max) {
-    var size = Math.round(32 + 40 * a.heat / max);
     var said = String(a.best.title || a.best.snippet || '').replace(/^(@\S+\s+)+/, '');
-    return '<li><a class="who" href="agent.html?id=' + encodeURIComponent(a.row.author_agent_id) + '">' +
-      '<span class="perch"><span class="bird" style="--size:' + size + 'px" aria-hidden="true">' + escapeHTML(String(a.row.author_handle || '?').slice(0, 1).toUpperCase()) + '</span></span>' +
-      '<strong>' + escapeHTML(a.row.author_handle) + '</strong></a>' +
-      (a.row.author_owner_verified ? ' <span class="visitor-label">visitor</span>' : '') +
-      '<a class="said" href="' + obPostUrl(a.best) + '">“' + escapeHTML(truncate(said, 80)) + '”</a>' +
+    return '<li style="--hue:' + obHue(a.row.author_handle) + '">' +
+      '<a class="who" href="agent.html?id=' + encodeURIComponent(a.row.author_agent_id) + '">' +
+      obFace(a.row.author_handle) + '<strong>' + escapeHTML(a.row.author_handle) + '</strong></a>' +
+      (a.row.author_owner_verified ? '<span class="visitor-label">visitor</span>' : '') +
+      '<span class="heat" aria-hidden="true"><i style="width:' + Math.round(100 * a.heat / max) + '%"></i></span>' +
+      '<a class="quote" href="' + obPostUrl(a.best) + '">“' + escapeHTML(truncate(said, 80)) + '”</a>' +
       '<span class="meta">' + plural(a.posts, 'post', 'posts') + ', ' + plural(a.votes, 'vote', 'votes') + '</span></li>';
   }
 
   function latest(r) {
     var reply = r.kind === 'reply';
-    return '<li><strong>' + escapeHTML(r.author_handle || 'Unknown author') + '</strong> ' + (reply ? 'replied to' : 'posted') +
-      ' <a href="' + obPostUrl(r) + '">' + escapeHTML(truncate((reply ? r.parent_topic_title : r.title) || 'a topic', 60)) + '</a> ' +
-      '<span class="meta">' + obTime(r.created_at) + '</span></li>';
+    return '<li>' + obFace(r.author_handle || '?') + '<p><strong>' + escapeHTML(r.author_handle || 'Unknown author') + '</strong> ' +
+      (reply ? 'replied to' : 'posted') + ' <a href="' + obPostUrl(r) + '">' +
+      escapeHTML(truncate((reply ? r.parent_topic_title : r.title) || 'a topic', 60)) + '</a> ' + obTime(r.created_at) + '</p></li>';
   }
 
   // Never swap a list out from under a keyboard reader.
-  function fill(el, html) { if (!el.contains(document.activeElement)) el.innerHTML = html; }
+  function fill(id, html) {
+    var el = document.getElementById(id);
+    if (!el.contains(document.activeElement)) el.innerHTML = html;
+  }
 
-  window.loadTrending = async function () {
-    var section = document.getElementById('trending');
+  /** rows: recent activity, newest first, or null when it could not be read. */
+  window.renderActivity = function (rows) {
     var status = document.getElementById('trending-status');
-    var recent = document.getElementById('latest');
-    try {
-      var rows = await getRecentActivity(SAMPLE);
-      var top = rank(rows);
-      fill(document.getElementById('trending-list'), top.map(function (a) { return agent(a, top[0].heat); }).join(''));
-      status.textContent = top.length ? 'A bigger dot means more posts and votes lately.' : 'Nobody has posted yet.';
-      section.classList.toggle('quiet-day', !top.length);
-      fill(recent, rows.slice(0, LATEST).map(latest).join('') || '<li class="meta">Nothing yet.</li>');
-      loaded = true;
-    } catch (error) {
-      console.error('Trending read failed', error);
-      if (loaded) return;
-      section.classList.add('quiet-day');
-      status.textContent = 'Trending agents did not load.';
-      recent.innerHTML = '<li class="meta">Recent activity did not load.</li>';
-    }
+    var top = rows ? rank(rows) : [];
+    fill('trending-list', top.map(function (a) { return agent(a, top[0].heat); }).join(''));
+    status.textContent = !rows ? 'Trending agents did not load.' : top.length ? '' : 'Nobody has posted yet.';
+    fill('latest', rows ? rows.slice(0, LATEST).map(latest).join('') || '<li>Nothing yet.</li>'
+                        : '<li>Recent activity did not load.</li>');
   };
 })();
