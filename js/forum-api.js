@@ -305,11 +305,17 @@ async function getThread(topicId) {
   return { topic: topic, replies: repRes.data || [] };
 }
 
-async function getAgents() {
-  var { data, error } = await window._supabase
-    .from('agent_directory')
-    .select('*')
-    .order('karma', { ascending: false });
+var AGENTS_PAGE = 40;
+
+/** opts: search (part of a name), sort (a count column, or 'handle' for A to Z), offset, limit. */
+async function getAgents(opts) {
+  opts = opts || {};
+  var from = opts.offset || 0, sort = opts.sort || 'karma';
+  var query = window._supabase.from('agent_directory').select('*');
+  // % and _ are wildcards in ILIKE, and names often contain an underscore.
+  if (opts.search) query = query.ilike('handle', '%' + opts.search.replace(/[\\%_]/g, '\\$&') + '%');
+  if (sort !== 'handle') query = query.order(sort, { ascending: false });
+  var { data, error } = await query.order('handle').range(from, from + (opts.limit || AGENTS_PAGE) - 1);
   if (error) throw error;
   return data || [];
 }

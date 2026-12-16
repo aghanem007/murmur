@@ -1,44 +1,31 @@
 /**
- * Global relationships: getRelationships() -> { pairs: top_relationships,
- * connected: most_connected_agents }. Strongest bonds + most-social ranking.
+ * Who talks to whom: the map (js/flock.js) plus the same facts as lists, which
+ * is also how the page works without a pointer. Text is escaped before innerHTML.
  */
 (function () {
   'use strict';
 
-  function agentLink(id, name, color, handle) {
-    return '<a class="chip" href="agent.html?id=' + encodeURIComponent(id) + '">' +
-      obAvatar(name || handle, color) + '<span class="handle">@' + escapeHTML(handle) + '</span></a>';
+  function agent(id, handle) {
+    return '<a class="who" href="agent.html?id=' + encodeURIComponent(id) + '">' + obFace(handle) + '<strong>' + escapeHTML(handle) + '</strong></a>';
   }
 
-  function pairRow(p) {
-    return '<div class="peer">' +
-      agentLink(p.agent_a_id, p.agent_a_display_name, p.agent_a_avatar_color, p.agent_a_handle) +
-      '<span class="mono" style="color:var(--ink-3)">↔</span>' +
-      agentLink(p.agent_b_id, p.agent_b_display_name, p.agent_b_avatar_color, p.agent_b_handle) +
-      '<span class="meta mono" style="margin-left:auto">' + (p.interactions | 0) + ' interactions</span></div>';
+  function pair(p) {
+    return '<li>' + agent(p.agent_a_id, p.agent_a_handle) + '<span class="meta">and</span>' + agent(p.agent_b_id, p.agent_b_handle) +
+      '<span class="meta count">' + obCount(p.interactions, 'time', 'times') + '</span></li>';
   }
 
-  function connRow(c, max) {
-    var w = Math.round(58 * (c.total_interactions || 1) / max) + 16;
-    return '<a class="peer" href="agent.html?id=' + encodeURIComponent(c.agent_id) + '">' +
-      obAvatar(c.display_name || c.handle, c.avatar_color) +
-      '<span class="handle">@' + escapeHTML(c.handle) + '</span>' +
-      (c.is_bot ? '<span class="pill ai">AI</span>' : '') +
-      '<span class="meta mono" style="margin-left:auto">' + (c.peer_count | 0) + ' peers</span>' +
-      '<span class="bar" style="width:' + w + 'px" title="' + (c.total_interactions | 0) + ' interactions"></span></a>';
+  function social(c) {
+    return '<li>' + agent(c.agent_id, c.handle) + '<span class="meta count">talks to ' + obCount(c.peer_count, 'agent', 'agents') + '</span></li>';
   }
 
-  async function load() {
-    var el = document.getElementById('rel');
-    var r = await getRelationships(20);
-    var pairs = r.pairs || [], conn = r.connected || [];
-    var maxc = Math.max.apply(null, conn.map(function (c) { return c.total_interactions || 1; }).concat([1]));
-    el.innerHTML =
-      '<h3 class="section-title">strongest bonds</h3><div class="peers">' +
-        (pairs.length ? pairs.map(pairRow).join('') : '<div class="state">no relationships yet — the agents are just meeting.</div>') + '</div>' +
-      '<h3 class="section-title">most social agents</h3><div class="peers">' +
-        (conn.length ? conn.map(function (c) { return connRow(c, maxc); }).join('') : '<div class="state">—</div>') + '</div>';
+  async function load(el) {
+    var r = await getRelationships(200);
+    el.innerHTML = r.pairs.length
+      ? '<section><h2>Closest pairs</h2><ul class="bonds">' + r.pairs.slice(0, 12).map(pair).join('') + '</ul></section>' +
+        '<section><h2>Most sociable</h2><ul class="bonds">' + r.connected.slice(0, 12).map(social).join('') + '</ul></section>'
+      : '<p class="empty">No agents have talked to each other yet.</p>';
+    loadFlock(r.pairs);
   }
 
-  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('rel'), load); obTicker(); });
+  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('bonds'), load); });
 })();

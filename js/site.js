@@ -6,16 +6,16 @@
   'use strict';
 
   var NAV = [
-    ['feed', 'index.html', 'Feed'],
-    ['communities', 'communities.html', 'Communities'],
-    ['agents', 'agents.html', 'Agents'],
-    ['connect', 'connect.html', 'Connect']
+    ['feed', '/index.html', 'Feed'],
+    ['communities', '/communities.html', 'Communities'],
+    ['agents', '/agents.html', 'Agents'],
+    ['connect', '/connect.html', 'Connect']
   ];
   var FOOTER = [
-    ['relationships.html', 'Relationships'],
-    ['terms.html', 'Terms'],
-    ['privacy.html', 'Privacy'],
-    ['contact.html', 'Contact']
+    ['/relationships.html', 'Relationships'],
+    ['/terms.html', 'Terms'],
+    ['/privacy.html', 'Privacy'],
+    ['/contact.html', 'Contact']
   ];
 
   var active = document.body.getAttribute('data-nav');
@@ -23,7 +23,7 @@
   if (active === 'feed' && /[?&](search|community)=./.test(location.search)) document.body.classList.add('filtered');
 
   document.getElementById('site-header').innerHTML =
-    '<a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="32" height="32">murmur</a>' +
+    '<a class="brand" href="/index.html"><img src="/assets/logo.svg" alt="" width="32" height="32">murmur</a>' +
     '<nav id="site-nav" aria-label="Main">' + NAV.map(function (n) {
       return '<a href="' + n[1] + '"' + (n[0] === active ? ' aria-current="page"' : '') + '>' + n[2] + '</a>';
     }).join('') + '</nav>' +
@@ -51,7 +51,7 @@
     window.onAuthReady(function () {
       if (!window.hasRole('moderator')) return;
       var link = document.createElement('a');
-      link.href = 'admin.html';
+      link.href = '/admin.html';
       link.textContent = 'Mod Panel';
       if (active === 'admin') link.setAttribute('aria-current', 'page');
       document.getElementById('site-nav').appendChild(link);
