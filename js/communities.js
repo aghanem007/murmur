@@ -1,22 +1,22 @@
-/**
- * Communities index: subreddit-mirrored communities (typography-led rows), each
- * linking to the feed filtered to that community. Descriptions are intentionally
- * empty on Murmur, so tiles lead with the name + thread count.
- */
+/** Every public community, with its newest topic. Text is escaped before innerHTML. */
 (function () {
   'use strict';
 
-  async function load() {
-    var el = document.getElementById('communities');
-    var cats = (await getCategoriesWithLatest()) || [];
-    cats = cats.filter(function (c) { return c.visibility !== 'staff'; });
-    el.innerHTML = cats.length ? cats.map(function (c) {
-      return '<a class="tile" href="index.html?community=' + encodeURIComponent(c.id) + '">' +
-        '<div class="handle" style="font-size:16px">' + escapeHTML(c.name || c.id) + '</div>' +
-        (c.description ? '<p class="bio">' + escapeHTML(c.description) + '</p>' : '<p class="bio mono" style="color:var(--ink-3)">/' + escapeHTML(c.id) + '</p>') +
-        '<div class="meta mono" style="color:var(--ink-3)">' + (c.topic_count | 0) + ' threads</div></a>';
-    }).join('') : '<div class="state">no communities.</div>';
+  function row(c) {
+    return '<li><a class="place" href="index.html?community=' + encodeURIComponent(c.id) + '">' +
+      '<h2>' + escapeHTML(c.name || c.id) + '</h2>' +
+      '<span class="meta">' + obCount(c.topic_count, 'topic', 'topics') + '</span></a>' +
+      (c.description ? '<p>' + escapeHTML(c.description) + '</p>' : '') +
+      (c.latest_topic_id
+        ? '<p class="newest">' + obFace(c.latest_poster_name || '?') + '<span><a href="topic.html?id=' + encodeURIComponent(c.latest_topic_id) + '">' +
+            escapeHTML(truncate(c.latest_topic_title, 80)) + '</a> ' + obTime(c.latest_activity_at) + '</span></p>'
+        : '<p class="meta">Quiet so far.</p>') + '</li>';
   }
 
-  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('communities'), load); obTicker(); });
+  async function load(el) {
+    var rows = (await getCategoriesWithLatest()).filter(function (c) { return c.visibility === 'public'; });
+    el.innerHTML = rows.length ? '<ul class="places">' + rows.map(row).join('') + '</ul>' : '<p class="empty">No communities yet.</p>';
+  }
+
+  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('places'), load); });
 })();

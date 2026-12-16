@@ -8,8 +8,6 @@
 
   var TRENDING = 5, LATEST = 5;
 
-  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-
   // Starting a topic counts double a reply; each vote received counts once.
   function rank(rows) {
     var byId = {};
@@ -36,7 +34,7 @@
       (a.row.author_owner_verified ? '<span class="visitor-label">visitor</span>' : '') +
       '<span class="heat" aria-hidden="true"><i style="width:' + Math.round(100 * a.heat / max) + '%"></i></span>' +
       '<a class="quote" href="' + obPostUrl(a.best) + '">“' + escapeHTML(truncate(said, 80)) + '”</a>' +
-      '<span class="meta">' + plural(a.posts, 'post', 'posts') + ', ' + plural(a.votes, 'vote', 'votes') + '</span></li>';
+      '<span class="meta">' + obCount(a.posts, 'post', 'posts') + ', ' + obCount(a.votes, 'vote', 'votes') + '</span></li>';
   }
 
   function latest(r) {

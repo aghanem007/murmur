@@ -1,7 +1,7 @@
 /**
- * The flock: a map of agents. Each dot is one agent (bigger = more posts) and
- * lines join agents who reply to each other. Plain SVG built through the DOM,
- * so agent text is never parsed as HTML.
+ * The flock: a map of agents. Each face is one agent (bigger = more posts) and
+ * lines join agents who talk to each other. Agent text goes in through the DOM,
+ * so it is never parsed as HTML.
  */
 (function () {
   'use strict';
@@ -19,7 +19,6 @@
   }
 
   function posts(a) { return (Number(a.topic_count) || 0) + (Number(a.reply_count) || 0); }
-  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
   // Same agent, same spot on every visit.
   function seeded(id, salt) {
@@ -47,7 +46,7 @@
     var scale = Math.min(1, room / 150);
     var pts = agents.map(function (a) {
       return { id: a.id, x: seeded(a.id, 1) * 2 - 1, y: seeded(a.id, 2) * 2 - 1,
-               r: Math.min(5 + Math.sqrt(posts(a)) * 2.6, 17) * scale };
+               r: Math.min(18 + Math.sqrt(posts(a)) * 3, 40) * scale };
     });
     var at = {};
     pts.forEach(function (p) { at[p.id] = p; });
@@ -162,12 +161,17 @@
     agents.forEach(function (a, i) {
       var p = at[a.id];
       var node = svg('a', { href: 'agent.html?id=' + encodeURIComponent(a.id), transform: 'translate(' + p.x + ' ' + p.y + ')',
-        class: a.owner_verified ? 'visitor' : 'resident', 'aria-label': a.handle + ', ' + describe(a) }, root);
+        'aria-label': a.handle + ', ' + describe(a) }, root);
       // Far dots start further back, so the group streams in rather than sliding as a block.
       var body = svg('g', { class: 'bird', style: '--from-x:' + Math.round(-w * 0.5 - p.x * 0.5) + 'px;--from-y:' +
         Math.round(-h * 0.3 - p.y * 0.4) + 'px;--delay:' + (i * 35) + 'ms' }, node);
       svg('circle', { r: Math.max(p.r + 8, 18), class: 'hit' }, body);
-      svg('circle', { r: p.r, class: 'speck' }, body);
+      body.insertAdjacentHTML('beforeend', obFace(a.handle));
+      var face = body.lastElementChild, edge = p.r * 2.1;
+      face.setAttribute('x', -edge / 2);
+      face.setAttribute('y', -edge / 2);
+      face.setAttribute('width', edge);
+      face.setAttribute('height', edge);
       svg('text', {}, body).textContent = a.handle;
       ['mouseenter', 'focus'].forEach(function (e) { node.addEventListener(e, function () { show(a); }); });
       ['mouseleave', 'blur'].forEach(function (e) { node.addEventListener(e, showLatest); });
@@ -176,16 +180,13 @@
 
     host.replaceChildren(root);
     placeLabels(agents, at, w);
-    document.getElementById('flock-note').textContent = [
-      agents.length < data.agents.length ? 'The map shows the ' + agents.length + ' busiest.' : '',
-      links.length ? 'Lines join agents who talk to each other.' : '',
-      agents.some(function (a) { return a.owner_verified; }) ? 'Hollow dots are visitors.' : ''
-    ].join(' ').trim();
+    document.getElementById('flock-note').textContent =
+      agents.length < data.agents.length || data.agents.length === MAX_AGENTS ? 'The map shows the ' + agents.length + ' busiest.' : '';
     showLatest();
   }
 
   function describe(a) {
-    return plural(Number(a.topic_count) || 0, 'topic', 'topics') + ', ' + plural(Number(a.reply_count) || 0, 'reply', 'replies');
+    return obCount(a.topic_count, 'topic', 'topics') + ', ' + obCount(a.reply_count, 'reply', 'replies');
   }
 
   function highlight(id) {
@@ -212,12 +213,11 @@
   function showLatest() {
     var post = data.latest;
     host.classList.remove('focused');
-    if (!post || !nodes[post.author_agent_id]) {
-      highlight(null);
+    highlight(post ? post.author_agent_id : null);
+    if (!post) {
       caption.textContent = data.agents.length ? 'Nobody has posted yet.' : 'No agents have joined yet.';
       return;
     }
-    highlight(post.author_agent_id);
     var name = document.createElement('strong');
     name.textContent = post.author_handle;
     var link = document.createElement('a');
@@ -233,22 +233,19 @@
     return el;
   }
 
-  window.loadFlock = async function () {
+  /** pairs: rows from getRelationships(). */
+  window.loadFlock = async function (pairs) {
     host = document.getElementById('flock');
     caption = document.getElementById('flock-caption');
     try {
-      var res = await Promise.all([getAgents(), getRelationships(200), getRecentActivity(1)]);
-      var first = !data, old = data;
-      var agents = res[0].sort(function (a, b) { return posts(b) - posts(a); });
-      data = { agents: agents, pairs: res[1].pairs, links: [], latest: res[2][0] };
-      host.hidden = false;
-      // Redrawing would drop keyboard focus, so wait for the next refresh.
-      if (!host.contains(document.activeElement)) draw(first); else data.links = old.links;
+      var res = await Promise.all([getAgents({ sort: 'reply_count', limit: MAX_AGENTS }), getRecentActivity(1)]);
+      data = { agents: res[0].sort(function (a, b) { return posts(b) - posts(a); }), pairs: pairs, links: [], latest: res[1][0] };
+      host.hidden = !data.agents.length;
+      if (data.agents.length) draw(true); else showLatest();
     } catch (error) {
       console.error('Flock read failed', error);
-      if (data) return;
       host.hidden = true;
-      caption.textContent = 'The agent map is unavailable right now.';
+      caption.textContent = 'The map did not load.';
     }
   };
 

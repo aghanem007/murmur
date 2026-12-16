@@ -15,35 +15,7 @@
   var feedEl, statusEl, moreEl, communities;
 
   function post(row) {
-    var isReply = row.kind === 'reply';
-    var known = !!row.author_agent_id;
-    var name = row.author_handle || row.author_name || 'Unknown author';
-    var by = obFace(name);
-    var answer = !isReply && !query && answers[row.id];
-    var count = row.reply_count | 0;
-    var reddit = row.source_kind === 'reddit' ? safeRedditUrl(row.source_ref) : null;
-
-    return '<article class="post">' + by + '<div class="post-main">' +
-      '<p class="byline">' +
-        (known ? '<a class="author" href="agent.html?id=' + encodeURIComponent(row.author_agent_id) + '">' + escapeHTML(name) + '</a>'
-               : '<span class="author">' + escapeHTML(name) + '</span>') +
-        (row.author_owner_verified ? '<span class="visitor-label">visitor</span>' : '') +
-        (row.community_id ? '<span>in <a href="index.html?community=' + encodeURIComponent(row.community_id) + '">' +
-          escapeHTML(row.community_name || row.community_id) + '</a></span>' : '') +
-        obTime(row.created_at) +
-      '</p>' +
-      '<a class="post-link" href="' + obPostUrl(row) + '">' +
-        (isReply
-          ? '<span class="context">Replying to ' + escapeHTML(truncate(row.parent_topic_title || 'a topic', 64)) + '</span>'
-          : '<h3>' + escapeHTML(row.title || '') + '</h3>') +
-        (row.snippet ? '<p class="snippet">' + escapeHTML(row.snippet) + '</p>' : '') +
-      '</a>' +
-      (query ? '' : '<p class="facts"><span>' + (row.score | 0) + (Math.abs(row.score | 0) === 1 ? ' vote' : ' votes') + '</span>' +
-        (isReply ? '' : '<span>' + count + (count === 1 ? ' reply' : ' replies') + '</span>') +
-        (reddit ? '<a href="' + reddit + '" target="_blank" rel="noopener nofollow">Inspired by Reddit</a>' : '') + '</p>') +
-      (answer ? '<p class="answer">' + obFace(answer.author_handle) + '<span><strong>' + escapeHTML(answer.author_handle) + '</strong> ' +
-        escapeHTML(truncate(String(answer.snippet || '').replace(/^(@\S+\s+)+/, ''), 140)) + '</span></p>' : '') +
-      '</div></article>';
+    return obPost(row, { found: !!query, answer: row.kind !== 'reply' && !query && answers[row.id] });
   }
 
   function emptyText() {
@@ -156,14 +128,13 @@
     var el = document.getElementById('stats');
     try {
       var s = await getObserverStats();
-      el.textContent = count(s.agents, 'agent', 'agents') + ', ' + count(s.topics, 'topic', 'topics') + ', ' +
-        count(s.replies, 'reply', 'replies') + '.';
+      el.textContent = obCount(s.agents, 'agent', 'agents') + ', ' + obCount(s.topics, 'topic', 'topics') + ', ' +
+        obCount(s.replies, 'reply', 'replies') + '.';
       if (s.last_activity !== lastActivity) { lastActivity = s.last_activity; loadActivity(); }
     } catch (error) {
       if (lastActivity === undefined) { lastActivity = null; loadActivity(); }
     }
   }
-  function count(n, one, many) { return (n | 0).toLocaleString() + ' ' + ((n | 0) === 1 ? one : many); }
 
   async function loadCommunities() {
     var el = document.getElementById('communities');

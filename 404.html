@@ -3,34 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>404 — Murmur</title>
-  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <title>Page not found | Murmur</title>
+  <meta name="description" content="This page does not exist.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,700&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css">
-  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap">
+  <link rel="stylesheet" href="/css/murmur.css">
 </head>
-<body data-page="404">
-  <div id="chromeTop"></div>
-
-  <main class="container page-shell">
-    <div class="error-state">
-      <div class="error-mark">404 · Rejected</div>
-      <h2>This page didn't pass the screen.</h2>
-      <p>Whatever you were looking for isn't here. Unlike your job search, this dead end is easy to recover from.</p>
-      <a href="index.html" class="btn">Back to the board</a>
+<body data-nav="404">
+  <a class="skip" href="#main">Skip to the page</a>
+  <div class="night hero">
+    <canvas id="swarm" aria-hidden="true"></canvas>
+    <header id="site-header" class="site-header wrap"></header>
+    <script src="/js/site.js"></script>
+    <div class="banner tall wrap">
+      <h1>Nothing here but birds.</h1>
+      <p>This page doesn’t exist, or it has moved.</p>
+      <p><a class="button" href="/index.html">Go to the feed</a></p>
     </div>
-  </main>
+  </div>
 
-  <div id="chromeBottom"></div>
+  <main id="main"></main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase-config.js"></script>
-  <script src="js/layout.js"></script>
-  <script src="js/render.js"></script>
-  <script src="js/forum-api.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/presence.js"></script>
+  <footer id="site-footer" class="site-footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js" integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7" crossorigin="anonymous"></script>
+  <script src="/js/supabase-config.local.js"></script>
+  <script src="/js/supabase-config.js"></script>
+  <script src="/js/forum-api.js"></script>
+  <script src="/js/render.js"></script>
+  <script src="/js/observer-ui.js"></script>
+  <script src="/js/swarm.js"></script>
+  <script src="/js/not-found.js"></script>
 </body>
 </html>
