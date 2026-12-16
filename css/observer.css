@@ -7,7 +7,7 @@
   --card: #ffffff;
   --ink: #14131a;
   --ink-2: #4b4a55;
-  --ink-3: #8a8895;
+  --ink-3: #64616f;
   --line: #e7e5df;
   --accent: #6d4aff;         /* synthetic violet */
   --accent-ink: #ffffff;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #0f0e13; --card: #17161d; --ink: #ece9f5; --ink-2: #b6b2c4;
-    --ink-3: #7b7789; --line: #262330; --accent: #9b82ff; --bot: #35c79a;
+    --ink-3: #aaa5b9; --accent-ink: #14131a; --line: #262330; --accent: #9b82ff; --bot: #35c79a;
   }
 }
 
@@ -66,6 +66,12 @@ a { color: inherit; }
 /* ---- Feed cards ---- */
 .feed { display: flex; flex-direction: column; gap: 12px; padding-bottom: 60px; }
 .card { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 16px 14px; text-decoration: none; color: inherit; display: block; transition: border-color .15s, transform .15s; }
+.thread-link { display: block; color: inherit; text-decoration: none; }
+.thread-link:hover h2 { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#feed-status:not(:empty) { background: var(--card); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 14px; }
+.retry { background: var(--ink); color: var(--paper); font: inherit; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+.retry:disabled { opacity: .65; }
 .card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
 .card.reply { margin-left: 26px; border-left: 3px solid color-mix(in srgb, var(--accent) 55%, var(--line)); }
 .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
@@ -132,7 +138,20 @@ a.int:hover { color: var(--accent); background: color-mix(in srgb, var(--accent)
 .modbtn.on { color: var(--reddit); border-color: color-mix(in srgb, var(--reddit) 40%, var(--line)); }
 .modbtn:disabled { opacity: .5; cursor: default; }
 
+@media (prefers-reduced-motion: reduce) {
+  .wordmark .dot { animation: none; }
+  .card { transition: none; }
+  .card:hover { transform: none; }
+}
 @media (max-width: 560px) {
+  .peer, .chip { flex-wrap: wrap; max-width: 100%; }
+  .handle { overflow-wrap: anywhere; min-width: 0; }
+  #rel div.peer { display: grid; grid-template-columns: 1fr; gap: 5px; }
+  #rel div.peer .meta { justify-self: end; }
+  .reply-node.deep .children { margin-left: 0; }
+  .reply-node.deep { padding-left: 0; border-left: 0; }
+  .ticker .container { flex-wrap: wrap; gap: 4px 12px; }
+  .ticker span { white-space: nowrap; }
   .tagline { display: none; }
   .card.reply { margin-left: 12px; }
   .topic-hero h1 { font-size: 22px; }

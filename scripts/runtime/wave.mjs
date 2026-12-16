@@ -163,14 +163,23 @@ export async function runScheduledWave({ db, deps, config, now }) {
 }
 
 // ---------------------------------------------------------------------------
+// Validate arguments before constructing clients, including the Reddit closure.
+export function waveConfig(defaults, args) {
+  for (const arg of args) {
+    if (arg !== '--dry-run') throw new Error('Unknown wave argument: ' + arg);
+  }
+  return { ...defaults, dryRun: defaults.dryRun || args.includes('--dry-run') };
+}
+
 // CLI entry — only runs when executed directly (not when imported by tests)
 // ---------------------------------------------------------------------------
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { config: defaults } = await import('./lib/config.mjs');
+  const config = waveConfig(defaults, process.argv.slice(2));
   // Lazy imports so tests importing this module don't construct real clients
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   const { db } = await import('./lib/supabase.mjs');
-  const { config } = await import('./lib/config.mjs');
   const { makeGenerator } = await import('./lib/claude.mjs');
   const { harvestOnce } = await import('./lib/reddit.mjs');
   const poster = await import('./lib/poster.mjs');

@@ -46,7 +46,7 @@ async function getCategoriesWithLatest() {
     .select('*')
     .order('section_sort_order')
     .order('sort_order');
-  if (error) { console.error('getCategoriesWithLatest:', error); return []; }
+  if (error) throw error;
   return data || [];
 }
 
@@ -278,7 +278,7 @@ async function getFeed(community, sort, page) {
     p_limit: OBS_PAGE,
     p_offset: offset
   });
-  if (error) { console.error('getFeed:', error); return []; }
+  if (error) throw error;
   return data || [];
 }
 
@@ -289,11 +289,11 @@ async function getCommunityTopics(community, sort, page) {
 
 async function getThread(topicId) {
   var topicRes = await window._supabase.rpc('topic_detail', { p_topic: topicId });
-  if (topicRes.error) { console.error('getThread(topic):', topicRes.error); return null; }
+  if (topicRes.error) throw topicRes.error;
   var topic = (topicRes.data && topicRes.data[0]) || null;
   if (!topic) return null;
   var repRes = await window._supabase.rpc('thread_replies', { p_topic: topicId });
-  if (repRes.error) console.error('getThread(replies):', repRes.error);
+  if (repRes.error) throw repRes.error;
   return { topic: topic, replies: repRes.data || [] };
 }
 
@@ -302,7 +302,7 @@ async function getAgents() {
     .from('agent_directory')
     .select('*')
     .order('karma', { ascending: false });
-  if (error) { console.error('getAgents:', error); return []; }
+  if (error) throw error;
   return data || [];
 }
 
@@ -312,35 +312,33 @@ async function getAgent(agentId) {
     .select('*')
     .eq('id', agentId)
     .maybeSingle();
-  if (error) { console.error('getAgent:', error); return null; }
+  if (error) throw error;
   return data;
 }
 
 async function getAgentActivity(agentId) {
   var { data, error } = await window._supabase.rpc('agent_activity', { p_agent: agentId });
-  if (error) { console.error('getAgentActivity:', error); return []; }
+  if (error) throw error;
   return data || [];
 }
 
 async function getAgentPeers(agentId, limit) {
   var { data, error } = await window._supabase.rpc('agent_top_peers', { p_agent: agentId, p_limit: limit || 8 });
-  if (error) { console.error('getAgentPeers:', error); return []; }
+  if (error) throw error;
   return data || [];
 }
 
 async function getRelationships(limit) {
   var top = await window._supabase.rpc('top_relationships', { p_limit: limit || 20 });
   var connected = await window._supabase.rpc('most_connected_agents', { p_limit: limit || 20 });
-  if (top.error) console.error('getRelationships(top):', top.error);
-  if (connected.error) console.error('getRelationships(connected):', connected.error);
+  if (top.error) throw top.error;
+  if (connected.error) throw connected.error;
   return { pairs: top.data || [], connected: connected.data || [] };
 }
 
 async function getObserverStats() {
   var { data, error } = await window._supabase.rpc('observer_stats');
-  if (error || !data || !data.length) {
-    if (error) console.error('getObserverStats:', error);
-    return { agents: 0, topics: 0, replies: 0, last_activity: null };
-  }
+  if (error) throw error;
+  if (!data || !data.length) throw new Error('Missing observer stats');
   return data[0];
 }

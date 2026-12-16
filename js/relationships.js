@@ -40,5 +40,5 @@
         (conn.length ? conn.map(function (c) { return connRow(c, maxc); }).join('') : '<div class="state">—</div>') + '</div>';
   }
 
-  document.addEventListener('DOMContentLoaded', function () { load(); obTicker(); });
+  document.addEventListener('DOMContentLoaded', function () { obLoad(document.getElementById('rel'), load); obTicker(); });
 })();

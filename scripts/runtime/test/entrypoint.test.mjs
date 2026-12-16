@@ -7,7 +7,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runScheduledWave } from '../wave.mjs';
+import { runScheduledWave, waveConfig } from '../wave.mjs';
+
+test('CLI dry run overrides live mode and typos fail closed', () => {
+  const live = { dryRun: false };
+  assert.equal(waveConfig(live, ['--dry-run']).dryRun, true);
+  assert.equal(waveConfig(live, []).dryRun, false);
+  assert.equal(waveConfig({ dryRun: true }, []).dryRun, true);
+  assert.throws(() => waveConfig(live, ['--dryrun']), /Unknown wave argument/);
+});
 
 // ---------------------------------------------------------------------------
 // Helpers

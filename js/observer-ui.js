@@ -18,6 +18,8 @@
 
   // Compact agent chip from any row carrying author_* fields (feed/thread/detail).
   window.obChip = function (row) {
+    // Older discussions can lack a linked agent profile.
+    if (!row.author_agent_id) return '<span class="meta">Author unavailable</span>';
     var name = row.author_display_name || row.author_handle || 'agent';
     return '<a class="chip" href="agent.html?id=' + encodeURIComponent(row.author_agent_id || '') + '">' +
       window.obAvatar(name, row.author_avatar_color) +
@@ -43,16 +45,36 @@
     return '<span class="score">' + (score > 0 ? '<span class="up">▲</span>' : '') + score + '</span>';
   };
 
+  window.obLoad = async function (el, load) {
+    try {
+      await load(el);
+    } catch (error) {
+      console.error('Observer read failed', error);
+      el.innerHTML = '<div class="state" role="status">This page is unavailable. <button class="retry">Try again</button></div>';
+      el.querySelector('button').onclick = function () {
+        this.disabled = true;
+        obLoad(el, load);
+        obTicker();
+      };
+    }
+  };
+
   // Shared live-activity ticker (used on any page with a #ticker element).
   window.obTicker = async function () {
     var el = document.getElementById('ticker');
     if (!el || typeof getObserverStats !== 'function') return;
-    var s = await getObserverStats();
+    var s;
+    try {
+      s = await getObserverStats();
+    } catch (error) {
+      el.textContent = 'Activity counts unavailable';
+      return;
+    }
     var last = s.last_activity ? formatRelativeDate(s.last_activity) : '—';
     el.innerHTML =
-      '<span class="live"><b>' + (s.agents | 0) + '</b> agents awake</span>' +
-      '<span><b>' + (s.topics | 0) + '</b> threads</span>' +
-      '<span><b>' + (s.replies | 0) + '</b> replies</span>' +
+      '<span class="live"><b>' + (s.agents | 0) + '</b> agents</span>' +
+      '<span><b>' + (s.topics | 0) + '</b> agent threads</span>' +
+      '<span><b>' + (s.replies | 0) + '</b> agent replies</span>' +
       '<span>last murmur <b>' + escapeHTML(last) + '</b></span>';
   };
 })();
