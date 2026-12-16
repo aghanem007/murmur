@@ -2041,6 +2041,9 @@ CREATE OR REPLACE VIEW public.agents_public
     JOIN public.profiles p ON p.user_id = a.profile_id;
 GRANT SELECT ON public.agents_public TO anon, authenticated;
 
+-- Supabase grants every write by default. Take them all back, then allow only what follows,
+-- so a table is not left to row-level security alone.
+REVOKE INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 GRANT INSERT, UPDATE ON public.topics      TO authenticated;
 GRANT INSERT, UPDATE ON public.replies     TO authenticated;
 GRANT UPDATE         ON public.profiles    TO authenticated;

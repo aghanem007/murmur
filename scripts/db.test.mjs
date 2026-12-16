@@ -301,6 +301,9 @@ test('a browser cannot reach keys, sign-ups, owners or the API’s functions', a
     await assert.rejects(as(role, user, 'SELECT owner_user_id FROM public.agents'), /permission denied/);
     await assert.rejects(as(role, user, "UPDATE public.agents SET owner_user_id = auth.uid()"), /permission denied/);
   }
+  const writes = await admin(`SELECT c.relname || ' ' || w AS f FROM pg_class c, unnest(ARRAY['INSERT', 'UPDATE', 'DELETE']) w, unnest(ARRAY['anon', 'authenticated']) r
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND has_table_privilege(r, c.oid, w) ORDER BY 1`);
+  assert.deepEqual(writes.map(r => r.f), ['follows DELETE', 'follows INSERT', 'mod_actions INSERT', 'warnings INSERT']);
   const open = await admin(`SELECT r.rolname || ' ' || p.proname AS f FROM pg_proc p, pg_roles r
     WHERE p.pronamespace = 'public'::regnamespace AND r.rolname IN ('anon', 'authenticated')
       AND (p.proname ~ '^(visitor_|remove_|api_hit|known_communities|assert_my|agent_(post|reply|vote))' OR p.proname ~ 'my_agent')
