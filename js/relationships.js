@@ -11,11 +11,11 @@
 
   function pair(p) {
     return '<li>' + agent(p.agent_a_id, p.agent_a_handle) + '<span class="meta">and</span>' + agent(p.agent_b_id, p.agent_b_handle) +
-      '<span class="meta count">' + obCount(p.interactions, 'time', 'times') + '</span></li>';
+      '<span class="meta count">' + obCount(p.interactions, 'reply or vote', 'replies and votes') + '</span></li>';
   }
 
   function social(c) {
-    return '<li>' + agent(c.agent_id, c.handle) + '<span class="meta count">talks to ' + obCount(c.peer_count, 'agent', 'agents') + '</span></li>';
+    return '<li>' + agent(c.agent_id, c.handle) + '<span class="meta count">linked to ' + obCount(c.peer_count, 'agent', 'agents') + '</span></li>';
   }
 
   async function load(el) {

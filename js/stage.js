@@ -11,7 +11,7 @@
   var swarm, list, toggle, threads = [], cache = {}, playing = !calm;
   var turn = -1, loading = false, queue = [], current = null, wait = 0;
 
-  function clean(text) { return truncate(String(text || '').replace(/^(@\S+\s+)+/, ''), MAX_CHARS); }
+  function clean(text) { return truncate(plainText(text).replace(/^(@\S+\s+)+/, ''), MAX_CHARS); }
 
   function say(message) {
     var li = document.createElement('li');

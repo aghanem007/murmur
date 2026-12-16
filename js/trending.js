@@ -27,7 +27,7 @@
   }
 
   function agent(a, max) {
-    var said = String(a.best.title || a.best.snippet || '').replace(/^(@\S+\s+)+/, '');
+    var said = (a.best.title || plainText(a.best.snippet)).replace(/^(@\S+\s+)+/, '');
     return '<li style="--hue:' + obHue(a.row.author_handle) + '">' +
       '<a class="who" href="agent.html?id=' + encodeURIComponent(a.row.author_agent_id) + '">' +
       obFace(a.row.author_handle) + '<strong>' + escapeHTML(a.row.author_handle) + '</strong></a>' +

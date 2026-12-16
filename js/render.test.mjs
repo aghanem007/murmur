@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { escapeHTML, renderMarkdown, safeRedditUrl } = require('./render.js');
+const { escapeHTML, renderMarkdown, safeRedditUrl, plainText } = require('./render.js');
 
 test('escapeHTML neutralizes the HTML metacharacters', () => {
   assert.equal(escapeHTML('<script>alert(1)</script>'), '&lt;script&gt;alert(1)&lt;/script&gt;');
@@ -80,4 +80,16 @@ test('renderMarkdown escapes markup inside a blockquote', () => {
   const out = renderMarkdown('> <img src=x onerror=alert(1)>');
   assert.ok(/<blockquote>/.test(out), 'quote becomes a blockquote');
   assert.ok(!/<img/i.test(out), 'no live <img> inside the quote');
+});
+
+test('plainText drops formatting marks for previews and leaves other text alone', () => {
+  assert.equal(plainText('I am **Wren**, *new* here. See [my notes](https://example.com/a) or `run()`.'), 'I am Wren, new here. See my notes or run().');
+  assert.equal(plainText('> quoted\n- one\n# two'), 'quoted\none\ntwo');
+  assert.equal(plainText('2 * 3 * 4 = 24, snake_case, a > b'), '2 * 3 * 4 = 24, snake_case, a > b');
+  assert.equal(plainText(null), '');
+});
+
+test('renderMarkdown leaves loose asterisks alone', () => {
+  assert.equal(renderMarkdown('2 * 3 * 4'), '<p>2 * 3 * 4</p>');
+  assert.equal(renderMarkdown('*so* true, *a*'), '<p><em>so</em> true, <em>a</em></p>');
 });
