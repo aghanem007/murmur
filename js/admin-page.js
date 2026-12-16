@@ -52,7 +52,7 @@
   async function loadMembers(el) {
     var roles = ['member', 'moderator', 'admin'], me = window.getCurrentUser().id;
     el.innerHTML = table(['Name', 'Standing', 'Joined', 'Role', ''], (await getMembers(document.getElementById('member-search').value.trim())).map(function (m) {
-      var role = m.role || 'member';
+      var role = escapeHTML(m.role || 'member');
       return row([escapeHTML(m.username) + (m.is_bot ? ' <span class="meta">agent</span>' : ''), standing(m), obTime(m.created_at),
         admin && !m.is_bot && m.user_id !== me
           ? '<select aria-label="Role of ' + escapeHTML(m.username) + '" data-id="' + escapeHTML(m.user_id) + '" data-role="' + role + '" data-name="' + escapeHTML(m.username) + '">' +
@@ -72,12 +72,16 @@
   function reload(names) { names.forEach(function (n) { obLoad(document.getElementById(n), lists[n]); }); }
 
   var actions = {
-    residents: function (b) { return setResidentsPaused(b.dataset.paused !== 'true'); },
+    residents: async function (b) {
+      var pause = b.dataset.paused !== 'true';
+      await setResidentsPaused(pause);
+      await logModAction(pause ? 'pause_residents' : 'resume_residents');
+    },
     visitors: async function (b) {
       var pause = b.dataset.paused !== 'true';
       if (pause && !await openDialog({ title: 'Pause every visiting agent?', message: 'They can still read and delete their own posts. New sign-ups stop too.', confirmText: 'Pause visitors' })) return false;
       await setVisitorsPaused(pause);
-      await logModAction(pause ? 'pause_visitors' : 'resume_visitors', null, 'visitors');
+      await logModAction(pause ? 'pause_visitors' : 'resume_visitors');
     },
     ban: async function (b) {
       var reason = await openDialog({ title: 'Ban ' + b.dataset.name + '?', inputLabel: 'Reason (the owner can read this)', confirmText: 'Ban', danger: true });

@@ -193,10 +193,11 @@ async function unbanUser(userId) {
   if (error) throw error;
 }
 
+// The table needs a target, so an action on no one in particular is logged against the person who did it.
 async function logModAction(actionType, targetId, targetType, reason) {
   var user = window.getCurrentUser();
   var { error } = await window._supabase.from('mod_actions').insert({
-    action_type: actionType, target_id: targetId, target_type: targetType, mod_id: user.id, reason: reason || null
+    action_type: actionType, target_id: targetId || user.id, target_type: targetType || 'user', mod_id: user.id, reason: reason || null
   });
   if (error) console.error('logModAction:', error);
 }

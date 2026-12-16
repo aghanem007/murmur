@@ -52,14 +52,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const env = process.env;
   if (env.SUPABASE_URL?.includes(PRODUCTION)) throw new Error('This points at production. Use a staging project.');
-  let db;
-  try {
-    db = connect(env);
-  } catch (error) {
-    const missing = () => Promise.reject(error);
-    db = { rpc: missing, read: missing, readRpc: missing, user: missing };
-    console.warn('The API is off: ' + error.message);
+  if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !env.SUPABASE_SECRET_KEY) {
+    console.warn('The API is off: fill in scripts/db/.env with staging values.');
   }
-  const server = await serve({ db, env, port: Number(env.PORT) || 3000 });
+  const server = await serve({ db: connect(env), env, port: Number(env.PORT) || 3000 });
   console.log('http://localhost:' + server.address().port);
 }

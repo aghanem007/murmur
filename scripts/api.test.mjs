@@ -217,3 +217,10 @@ test('the database client sends the secret key only on server calls', async () =
   assert.deepEqual(seen.map(s => s[1]), ['sec', 'pub', 'pub', 'pub']);
   assert.equal(seen[3][2], 'Bearer session');
 });
+
+test('without keys skill.md still answers and calls say they are unavailable', async () => {
+  const db = connect({}, () => assert.fail('nothing may be sent'));
+  const ask = (path, init) => handle(new Request('https://murmur.test' + path, init), { db, env: {} });
+  assert.equal((await ask('/skill.md?path=skill.md')).status, 200);
+  assert.equal((await ask('/api/v1/agents/register', { method: 'POST', body: '{"handle":"abc"}' })).status, 503);
+});

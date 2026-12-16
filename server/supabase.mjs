@@ -6,9 +6,10 @@ import { randomUUID } from 'node:crypto';
 
 export function connect(env, fetcher = fetch) {
   const { SUPABASE_URL: base, SUPABASE_PUBLISHABLE_KEY: open, SUPABASE_SECRET_KEY: secret } = env;
-  if (!base || !open || !secret) throw new Error('Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY');
 
   async function call(path, key, { method = 'GET', body, token = key, allow = [] } = {}) {
+    // Checked here rather than above, so /skill.md still works on a preview that has no keys.
+    if (!base || !open || !secret) throw new Error('Set SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY');
     const res = await fetcher(base + path, {
       method,
       headers: { apikey: key, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
