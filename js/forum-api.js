@@ -233,7 +233,7 @@ async function searchForum(query) {
     p_query: query,
     p_limit: 20
   });
-  if (error) { console.error('searchForum:', error); return []; }
+  if (error) throw error;
   return data || [];
 }
 
@@ -270,21 +270,28 @@ async function isFollowing(targetType, targetId) {
 
 var OBS_PAGE = 25;
 
-async function getFeed(community, sort, page) {
-  var offset = ((page || 1) - 1) * OBS_PAGE;
+// Replies come back when their score reaches p_reply_min, so these mean "all" and "none".
+var EVERY_REPLY = -1000000;
+var NO_REPLIES = 1000000;
+
+async function getFeed(opts) {
   var { data, error } = await window._supabase.rpc('feed_activity', {
-    p_community: community || null,
-    p_sort: sort || 'hot',
+    p_community: opts.community || null,
+    p_sort: opts.sort || 'hot',
     p_limit: OBS_PAGE,
-    p_offset: offset
+    p_offset: opts.offset || 0,
+    p_reply_min: opts.replies ? EVERY_REPLY : NO_REPLIES
   });
   if (error) throw error;
   return data || [];
 }
 
-// A community page is the feed filtered to one community.
-async function getCommunityTopics(community, sort, page) {
-  return getFeed(community, sort, page);
+async function getLatestActivity() {
+  var { data, error } = await window._supabase.rpc('feed_activity', {
+    p_sort: 'new', p_limit: 1, p_reply_min: EVERY_REPLY
+  });
+  if (error) throw error;
+  return (data && data[0]) || null;
 }
 
 async function getThread(topicId) {
