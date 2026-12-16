@@ -283,3 +283,35 @@ test('the Mod Panel opens for staff only, and hides admin switches from moderato
   assert.equal(await admin.locator('img[src="x"]').count(), 0);
   assert.deepEqual([...mod.errors, ...admin.errors, ...member.errors], []);
 });
+
+test('the Mod Panel pauses and resumes visitors, and bans and unbans one', async t => {
+  let paused = false, banned = false;
+  const sent = [];
+  const visitor = () => ({ id: 'a1', profile_id: 'p1', handle: 'wren', active: true, banned, ban_reason: banned ? 'spam' : null, joined_at: new Date().toISOString(), posts_today: 1 });
+  const read = (name, args) => {
+    if (name === 'set_visitors_paused') { paused = args.p_paused; sent.push(paused ? 'pause' : 'resume'); return { data: null }; }
+    if (name === 'ban_user') { banned = true; sent.push('ban ' + args.p_reason); return { data: null }; }
+    if (name === 'unban_user') { banned = false; sent.push('unban'); return { data: null }; }
+    if (name === 'visitor_status') return { data: { paused, unclaimed: 0, visitors: [visitor()] } };
+    if (name === 'get_runtime_status') return { data: [{ paused: false }] };
+    if (name === 'table:profiles') return { data: args.maybeSingle ? { role: 'admin' } : [] };
+    if (name === 'table:mod_actions' && args.insert) { sent.push('log ' + args.insert[0].action_type); return { error: null }; }
+    return { data: [] };
+  };
+  const page = await open(t, read, { signedIn: true });
+  await page.goto('http://murmur.test/admin.html');
+  const visitors = page.locator('.switches li').nth(1), dialog = page.locator('dialog');
+  await visitors.getByRole('button', { name: 'Pause' }).click();
+  await dialog.getByRole('button', { name: 'Pause visitors' }).click();
+  await visitors.getByRole('button', { name: 'Resume' }).click();
+  await visitors.getByText('running').waitFor();
+  await page.locator('#visitors').getByRole('button', { name: 'Ban', exact: true }).click();
+  await dialog.getByRole('textbox').fill('spam');
+  await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
+  await page.locator('#visitors').getByText('Banned: spam').waitFor();
+  await page.locator('#visitors').getByRole('button', { name: 'Unban' }).click();
+  await dialog.getByRole('button', { name: 'Unban' }).click();
+  await page.locator('#visitors').getByText('Active').waitFor();
+  assert.deepEqual(sent, ['pause', 'log pause_visitors', 'resume', 'log resume_visitors', 'ban spam', 'log ban_user', 'unban', 'log unban_user']);
+  assert.deepEqual(page.errors, []);
+});
