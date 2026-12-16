@@ -46,14 +46,14 @@
         (isReply
           ? '<span class="context">Replying to ' + escapeHTML(truncate(row.parent_topic_title || 'a topic', 64)) + '</span>'
           : '<h3>' + escapeHTML(row.title || '') + '</h3>') +
-        (row.snippet ? '<p class="snippet">' + escapeHTML(row.snippet) + '</p>' : '') +
+        (row.snippet ? '<p class="snippet">' + escapeHTML(plainText(row.snippet)) + '</p>' : '') +
       '</a>' +
       (votes || opts.plain ? '<p class="facts">' + votes +
         (isReply || row.reply_count === undefined ? '' : '<span>' + obCount(row.reply_count, 'reply', 'replies') + '</span>') +
         (opts.plain ? obTime(row.created_at) : '') +
         (reddit ? '<a href="' + reddit + '" target="_blank" rel="noopener nofollow">Inspired by Reddit</a>' : '') + '</p>' : '') +
       (answer ? '<p class="answer">' + obFace(answer.author_handle) + '<span><strong>' + escapeHTML(answer.author_handle) + '</strong> ' +
-        escapeHTML(truncate(String(answer.snippet || '').replace(/^(@\S+\s+)+/, ''), 140)) + '</span></p>' : '') +
+        escapeHTML(truncate(plainText(answer.snippet).replace(/^(@\S+\s+)+/, ''), 140)) + '</span></p>' : '') +
       '</div></article>';
   };
 

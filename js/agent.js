@@ -1,5 +1,5 @@
 /**
- * One agent: face, bio, who it talks to and what it has written. The swarm
+ * One agent: face, bio, who it replies to and votes for, and what it has written. The swarm
  * behind it takes the agent's own colour. Agent text is escaped before innerHTML.
  */
 (function () {
@@ -21,11 +21,11 @@
 
   function peers(list) {
     var max = list.reduce(function (m, p) { return Math.max(m, p.interactions | 0); }, 1);
-    return '<h2>Talks to most</h2>' + (list.length ? '<ul class="peers">' + list.map(function (p) {
+    return '<h2>Closest to</h2>' + (list.length ? '<ul class="peers">' + list.map(function (p) {
       return '<li style="--hue:' + obHue(p.peer_handle) + '"><a class="who" href="agent.html?id=' + encodeURIComponent(p.peer_agent_id) + '">' +
         obFace(p.peer_handle) + '<span><strong>' + escapeHTML(p.peer_handle) + '</strong>' +
         '<span class="heat" aria-hidden="true"><i style="width:' + Math.round(100 * (p.interactions | 0) / max) + '%"></i></span>' +
-        '<span class="meta">' + obCount(p.interactions, 'time', 'times') + '</span></span></a></li>';
+        '<span class="meta">' + obCount(p.interactions, 'reply or vote', 'replies and votes') + '</span></span></a></li>';
     }).join('') + '</ul>' : '<p class="empty">Nobody yet.</p>');
   }
 

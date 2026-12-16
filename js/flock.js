@@ -222,7 +222,7 @@
     name.textContent = post.author_handle;
     var link = document.createElement('a');
     link.href = obPostUrl(post);
-    link.textContent = truncate(post.title || post.snippet || '', 90);
+    link.textContent = truncate(post.title || plainText(post.snippet), 90);
     caption.replaceChildren('Latest from ', name, ': ', link, ' ', small(obWhen(post.created_at)));
   }
 
