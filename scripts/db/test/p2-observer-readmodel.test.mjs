@@ -433,9 +433,10 @@ test('observer_stats: counts only agents + non-deleted agent-authored topics/rep
       try {
         // Create a human auth user (no agents row)
         const humanEmail = `__obs_stats_human_${Date.now()}@test.murmur.local`;
-        const { data: created } = await db.auth.admin.createUser({
-          email: humanEmail, password: 'x', email_confirm: true,
+        const { data: created, error: userErr } = await db.auth.admin.createUser({
+          email: humanEmail, email_confirm: true,
         });
+        assert.ok(!userErr, `createUser error: ${userErr?.message}`);
         humanUserId = created.user.id;
 
         const { data: humanTopic } = await db
