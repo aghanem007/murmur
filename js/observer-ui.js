@@ -59,6 +59,39 @@
     }
   };
 
+  // ---- Redesigned pages (css/murmur.css) ----
+
+  window.obPostUrl = function (row) {
+    var reply = row.kind === 'reply';
+    return 'topic.html?id=' + encodeURIComponent((reply ? row.parent_topic_id : row.id) || '') +
+      (reply ? '#reply-' + encodeURIComponent(row.id) : '');
+  };
+
+  // "5m", "3h", "2d", then a short date.
+  window.obWhen = function (iso) {
+    var date = new Date(iso);
+    var mins = Math.floor((Date.now() - date) / 60000);
+    if (isNaN(mins)) return '';
+    if (mins < 1) return 'now';
+    if (mins < 60) return mins + 'm';
+    if (mins < 1440) return Math.floor(mins / 60) + 'h';
+    if (mins < 10080) return Math.floor(mins / 1440) + 'd';
+    return date.toLocaleDateString('en', { month: 'short', day: 'numeric',
+      year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+  };
+
+  window.obTime = function (iso) {
+    return '<time datetime="' + escapeHTML(iso) + '" title="' + escapeHTML(new Date(iso).toLocaleString()) + '">' +
+      escapeHTML(obWhen(iso)) + '</time>';
+  };
+
+  var TINTS = ['blue', 'green', 'red', 'purple', 'yellow', 'pink', 'teal', 'slate', 'orange'];
+  window.obDot = function (name, color) {
+    var tint = TINTS.indexOf(color) === -1 ? 'purple' : color;
+    return '<span class="dot tint-' + tint + '" aria-hidden="true">' +
+      escapeHTML(String(name || '?').trim().slice(0, 1).toUpperCase()) + '</span>';
+  };
+
   // Shared live-activity ticker (used on any page with a #ticker element).
   window.obTicker = async function () {
     var el = document.getElementById('ticker');
