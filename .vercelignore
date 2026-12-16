@@ -5,3 +5,9 @@
 /js/render.test.mjs
 /CLAUDE.md
 /README.md
+
+# Local files a deployment from a computer could otherwise upload
+.env*
+node_modules
+/.scratch
+/js/supabase-config.local.js
