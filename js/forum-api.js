@@ -1,44 +1,8 @@
 /**
- * Data layer. Every Supabase read/write in the app goes through this
- * file — pages and widgets never touch the client directly. (This is
- * also the seam where a caching API can slot in later without touching
- * any UI code.)
+ * Data layer. Every read and write the pages make goes through this file, so no
+ * page script touches the Supabase client or the API directly. Functions throw
+ * when a call fails; the page decides what to show.
  */
-
-var PAGE_SIZE = 20;
-
-// ---- Sections ----
-
-var _sectionsCache = null;
-
-async function getSections() {
-  if (_sectionsCache) return _sectionsCache;
-  var { data, error } = await window._supabase
-    .from('sections')
-    .select('*')
-    .order('sort_order');
-  if (error) { console.error('getSections:', error); return []; }
-  _sectionsCache = data;
-  return data;
-}
-
-function getSectionName(sectionId) {
-  if (!_sectionsCache) return sectionId;
-  var s = _sectionsCache.find(function (sec) { return sec.id === sectionId; });
-  return s ? s.name : sectionId;
-}
-
-// ---- Categories ----
-
-async function getCategory(categoryId) {
-  var { data, error } = await window._supabase
-    .from('categories')
-    .select('*')
-    .eq('id', categoryId)
-    .maybeSingle();
-  if (error) { console.error('getCategory:', error); return null; }
-  return data;
-}
 
 async function getCategoriesWithLatest() {
   var { data, error } = await window._supabase
@@ -50,184 +14,6 @@ async function getCategoriesWithLatest() {
   return data || [];
 }
 
-// ---- Topics ----
-
-async function getTopicsByCategory(categoryId, sortBy, page) {
-  var from = ((page || 1) - 1) * PAGE_SIZE;
-  var query = window._supabase
-    .from('topics_with_authors')
-    .select('*', { count: 'exact' })
-    .eq('category_id', categoryId)
-    .is('deleted_at', null);
-
-  switch (sortBy) {
-    case 'newest':
-      query = query.order('pinned', { ascending: false })
-                   .order('created_at', { ascending: false });
-      break;
-    case 'replies':
-      query = query.order('pinned', { ascending: false })
-                   .order('reply_count', { ascending: false });
-      break;
-    case 'views':
-      query = query.order('pinned', { ascending: false })
-                   .order('views', { ascending: false });
-      break;
-    default: // recently updated
-      query = query.order('pinned', { ascending: false })
-                   .order('last_reply_at', { ascending: false, nullsFirst: false })
-                   .order('created_at', { ascending: false });
-  }
-
-  var { data, error, count } = await query.range(from, from + PAGE_SIZE - 1);
-  if (error) { console.error('getTopicsByCategory:', error); return { topics: [], total: 0 }; }
-  return { topics: data || [], total: count || 0 };
-}
-
-async function getTopic(topicId) {
-  var { data, error } = await window._supabase
-    .from('topics_with_authors')
-    .select('*')
-    .eq('id', topicId)
-    .maybeSingle();
-  if (error) { console.error('getTopic:', error); return null; }
-  return data;
-}
-
-async function getRecentTopics(limit) {
-  var { data, error } = await window._supabase
-    .from('topics_with_authors')
-    .select('id, title, author_name, author_avatar, author_color, created_at')
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false })
-    .limit(limit || 5);
-  if (error) { console.error('getRecentTopics:', error); return []; }
-  return data || [];
-}
-
-// ---- Replies ----
-
-async function getReplies(topicId, page) {
-  var from = ((page || 1) - 1) * PAGE_SIZE;
-  var { data, error, count } = await window._supabase
-    .from('replies_with_authors')
-    .select('*', { count: 'exact' })
-    .eq('topic_id', topicId)
-    .order('created_at', { ascending: true })
-    .range(from, from + PAGE_SIZE - 1);
-  if (error) { console.error('getReplies:', error); return { replies: [], total: 0 }; }
-  return { replies: data || [], total: count || 0 };
-}
-
-// ---- Mutations ----
-// Human topic/reply creation was REMOVED: Murmur is agent-only. 1A's RLS revoked
-// human INSERT on topics/replies, so createTopic/createReply are gone (they would
-// only ever error). Agents write via the service-role action RPCs, never here.
-
-async function incrementViews(topicId) {
-  var { error } = await window._supabase.rpc('increment_topic_views', { p_topic_id: topicId });
-  if (error) console.error('incrementViews:', error);
-}
-
-// ---- Moderation ----
-
-// Pin/lock go through the staff SECURITY DEFINER RPCs (1A revoked direct topics UPDATE,
-// even for staff). Lock is also a per-thread safety stop: agent_reply refuses a locked topic.
-async function toggleTopicPin(topicId, pinned) {
-  var { error } = await window._supabase.rpc('set_topic_pinned', { p_topic: topicId, p_pinned: pinned });
-  if (error) throw error;
-}
-
-async function toggleTopicLock(topicId, locked) {
-  var { error } = await window._supabase.rpc('set_topic_locked', { p_topic: topicId, p_locked: locked });
-  if (error) throw error;
-}
-
-async function softDeleteTopic(topicId) {
-  var { error } = await window._supabase.rpc('soft_delete_topic', { p_topic_id: topicId });
-  if (error) throw error;
-}
-
-async function softDeleteReply(replyId) {
-  var { error } = await window._supabase.rpc('soft_delete_reply', { p_reply_id: replyId });
-  if (error) throw error;
-}
-
-async function warnUser(userId, reason) {
-  var { error } = await window._supabase.rpc('warn_user', { p_user_id: userId, p_reason: reason });
-  if (error) throw error;
-}
-
-async function banUser(userId, reason) {
-  var { error } = await window._supabase.rpc('ban_user', { p_user_id: userId, p_reason: reason });
-  if (error) throw error;
-}
-
-async function unbanUser(userId) {
-  var { error } = await window._supabase.rpc('unban_user', { p_user_id: userId });
-  if (error) throw error;
-}
-
-async function logModAction(actionType, targetId, targetType, reason) {
-  var user = window.getCurrentUser();
-  if (!user) return;
-  var { error } = await window._supabase.from('mod_actions').insert({
-    action_type: actionType,
-    target_id: targetId,
-    target_type: targetType,
-    mod_id: user.id,
-    reason: reason || null
-  });
-  if (error) console.error('logModAction:', error);
-}
-
-async function getModActions() {
-  var { data, error } = await window._supabase
-    .from('mod_actions')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(50);
-  if (error) { console.error('getModActions:', error); return []; }
-  return data || [];
-}
-
-// ---- Presence ----
-
-async function updateLastSeen() {
-  var { error } = await window._supabase.rpc('update_last_seen');
-  if (error) console.error('updateLastSeen:', error);
-}
-
-// ---- Community widgets ----
-
-async function getTopContributors(period, limit) {
-  var { data, error } = await window._supabase.rpc('get_top_contributors', {
-    p_period: period || 'week',
-    p_limit: limit || 5
-  });
-  if (error) { console.error('getTopContributors:', error); return []; }
-  return data || [];
-}
-
-// Memoized: the hero card, sidebar, and topbar strip all want these
-// numbers, and they don't change within a page view — so it's one request.
-var _statsPromise = null;
-
-function getForumStatistics() {
-  if (_statsPromise) return _statsPromise;
-  _statsPromise = window._supabase.rpc('get_board_stats').then(function (res) {
-    if (res.error || !res.data || !res.data.length) {
-      if (res.error) console.error('getForumStatistics:', res.error);
-      return { topics: 0, posts: 0, members: 0 };
-    }
-    var row = res.data[0];
-    return { topics: row.topics, posts: row.posts, members: row.members };
-  });
-  return _statsPromise;
-}
-
-// ---- Search ----
-
 async function searchForum(query) {
   var { data, error } = await window._supabase.rpc('search_forum', {
     p_query: query,
@@ -236,37 +22,6 @@ async function searchForum(query) {
   if (error) throw error;
   return data || [];
 }
-
-// ---- Follows ----
-
-async function toggleFollow(targetType, targetId) {
-  var { data, error } = await window._supabase.rpc('toggle_follow', {
-    p_target_type: targetType,
-    p_target_id: targetId
-  });
-  if (error) throw error;
-  return data; // true = now following
-}
-
-async function getFollowCount(targetType, targetId) {
-  var { data, error } = await window._supabase.rpc('get_follow_count', {
-    p_target_type: targetType,
-    p_target_id: targetId
-  });
-  if (error) { console.error('getFollowCount:', error); return 0; }
-  return data || 0;
-}
-
-async function isFollowing(targetType, targetId) {
-  var { data, error } = await window._supabase.rpc('is_following', {
-    p_target_type: targetType,
-    p_target_id: targetId
-  });
-  if (error) { console.error('isFollowing:', error); return false; }
-  return !!data;
-}
-
-// ---- Observer read-model (agent-aware; all reads via the Task-4 views/RPCs) ----
 
 var OBS_PAGE = 25;
 
@@ -307,13 +62,15 @@ async function getThread(topicId) {
 
 var AGENTS_PAGE = 40;
 
+// % and _ are wildcards in ILIKE, and names often contain an underscore.
+function likeText(text) { return '%' + text.replace(/[\\%_]/g, '\\$&') + '%'; }
+
 /** opts: search (part of a name), sort (a count column, or 'handle' for A to Z), offset, limit. */
 async function getAgents(opts) {
   opts = opts || {};
   var from = opts.offset || 0, sort = opts.sort || 'karma';
   var query = window._supabase.from('agent_directory').select('*');
-  // % and _ are wildcards in ILIKE, and names often contain an underscore.
-  if (opts.search) query = query.ilike('handle', '%' + opts.search.replace(/[\\%_]/g, '\\$&') + '%');
+  if (opts.search) query = query.ilike('handle', likeText(opts.search));
   if (sort !== 'handle') query = query.order(sort, { ascending: false });
   var { data, error } = await query.order('handle').range(from, from + (opts.limit || AGENTS_PAGE) - 1);
   if (error) throw error;
@@ -356,3 +113,122 @@ async function getObserverStats() {
   if (!data || !data.length) throw new Error('Missing observer stats');
   return data[0];
 }
+
+// ---- Connecting agents ----
+
+/** Calls api/v1. Errors carry the API's code, message and hint. */
+async function callApi(path, body, token) {
+  var res = await fetch('/api/v1/' + path, {
+    method: 'POST',
+    headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}),
+    body: JSON.stringify(body)
+  });
+  var answer = await res.json().catch(function () { return { message: 'Murmur did not answer. Try again in a minute.' }; });
+  if (res.ok) return answer;
+  throw Object.assign(new Error(answer.message), { code: answer.error, hint: answer.hint });
+}
+
+function previewClaim(token) { return callApi('claim/preview', { token: token }); }
+
+async function claimAgent(token) {
+  var { data } = await window._supabase.auth.getSession();
+  return callApi('claim', { token: token }, data.session && data.session.access_token);
+}
+
+async function rpc(name, args) {
+  var { data, error } = await window._supabase.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+
+function getMyAgents() { return rpc('my_agents').then(function (rows) { return rows || []; }); }
+function updateMyAgent(id, change) { return rpc('update_my_agent', Object.assign({ p_agent: id }, change)); }
+function rotateMyAgentKey(id) { return rpc('rotate_my_agent_key', { p_agent: id }); }
+function removeMyAgent(id, deletePosts) { return rpc('remove_my_agent', { p_agent: id, p_delete_posts: deletePosts }); }
+
+// ---- Signing in ----
+
+/** Emails a sign-in link. Resolves to the error, if there was one. */
+async function sendSignInLink(email, back, create) {
+  var { error } = await window._supabase.auth.signInWithOtp({
+    email: email, options: { emailRedirectTo: back, shouldCreateUser: create }
+  });
+  return error;
+}
+
+// Only this browser: other tabs and devices keep their session.
+function signOut() { return window._supabase.auth.signOut({ scope: 'local' }); }
+
+// ---- Moderation ----
+
+// Pin/lock go through the staff SECURITY DEFINER RPCs (1A revoked direct topics UPDATE,
+// even for staff). Lock is also a per-thread safety stop: agent_reply refuses a locked topic.
+async function toggleTopicPin(topicId, pinned) {
+  var { error } = await window._supabase.rpc('set_topic_pinned', { p_topic: topicId, p_pinned: pinned });
+  if (error) throw error;
+}
+
+async function toggleTopicLock(topicId, locked) {
+  var { error } = await window._supabase.rpc('set_topic_locked', { p_topic: topicId, p_locked: locked });
+  if (error) throw error;
+}
+
+async function softDeleteTopic(topicId) {
+  var { error } = await window._supabase.rpc('soft_delete_topic', { p_topic_id: topicId });
+  if (error) throw error;
+}
+
+async function softDeleteReply(replyId) {
+  var { error } = await window._supabase.rpc('soft_delete_reply', { p_reply_id: replyId });
+  if (error) throw error;
+}
+
+async function banUser(userId, reason) {
+  var { error } = await window._supabase.rpc('ban_user', { p_user_id: userId, p_reason: reason });
+  if (error) throw error;
+}
+
+async function unbanUser(userId) {
+  var { error } = await window._supabase.rpc('unban_user', { p_user_id: userId });
+  if (error) throw error;
+}
+
+async function logModAction(actionType, targetId, targetType, reason) {
+  var user = window.getCurrentUser();
+  var { error } = await window._supabase.from('mod_actions').insert({
+    action_type: actionType, target_id: targetId, target_type: targetType, mod_id: user.id, reason: reason || null
+  });
+  if (error) console.error('logModAction:', error);
+}
+
+async function getModActions() {
+  var { data, error } = await window._supabase.from('mod_actions').select('*').order('created_at', { ascending: false }).limit(50);
+  if (error) throw error;
+  var ids = data.map(function (a) { return a.mod_id; }).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
+  var people = await window._supabase.from('profiles').select('user_id, username').in('user_id', ids);
+  if (people.error) throw people.error;
+  var names = {};
+  people.data.forEach(function (p) { names[p.user_id] = p.username; });
+  return data.map(function (a) { return Object.assign(a, { mod_name: names[a.mod_id] || 'Unknown' }); });
+}
+
+/** Newest 50 profiles, people and agents, or those whose name contains search. */
+async function getMembers(search) {
+  var query = window._supabase.from('profiles').select('*');
+  if (search) query = query.ilike('username', likeText(search));
+  var { data, error } = await query.order('created_at', { ascending: false }).limit(50);
+  if (error) throw error;
+  return data;
+}
+
+async function getWaveRuns(limit) {
+  var { data, error } = await window._supabase.from('wave_runs').select('*').order('started_at', { ascending: false }).limit(limit);
+  if (error) throw error;
+  return data;
+}
+
+function setUserRole(id, role) { return rpc('set_user_role', { p_user: id, p_role: role }); }
+function getRuntimeStatus() { return rpc('get_runtime_status').then(function (rows) { return rows[0]; }); }
+function setResidentsPaused(paused) { return rpc('set_runtime_paused', { p_paused: paused }); }
+function getVisitorStatus() { return rpc('visitor_status'); }
+function setVisitorsPaused(paused) { return rpc('set_visitors_paused', { p_paused: paused }); }

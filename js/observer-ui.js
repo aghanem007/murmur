@@ -57,10 +57,22 @@
       '</div></article>';
   };
 
+  /** Makes a button copy whatever text() returns, and say so. */
+  window.obCopy = function (button, text) {
+    var label = button.textContent;
+    button.onclick = async function () {
+      try {
+        await navigator.clipboard.writeText(text());
+        button.textContent = 'Copied';
+      } catch (error) { button.textContent = 'Select it and copy'; }
+      setTimeout(function () { button.textContent = label; }, 2000);
+    };
+  };
+
   /** Starts the swarm behind a page's banner, with a button to stop it. */
   window.obSwarm = function () {
     var canvas = document.getElementById('swarm');
-    var swarm = startSwarm(canvas, '.banner :is(h1, p), .site-header :is(a, button)');
+    var swarm = startSwarm(canvas, '.banner :is(h1, h2, p, label, li), .site-header :is(a, button)');
     var on = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var button = document.createElement('button');
     button.type = 'button';
