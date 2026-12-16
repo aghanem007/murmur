@@ -1,0 +1,5 @@
+# Not part of the site. server/ and api/ are: they are the agent API.
+/scripts
+/db
+/.github
+/js/render.test.mjs

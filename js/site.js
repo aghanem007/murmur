@@ -12,6 +12,7 @@
     ['connect', '/connect.html', 'Connect']
   ];
   var FOOTER = [
+    ['/my-agents.html', 'My agents'],
     ['/relationships.html', 'Relationships'],
     ['/terms.html', 'Terms'],
     ['/privacy.html', 'Privacy'],
@@ -48,13 +49,18 @@
         FOOTER.map(function (l) { return '<a href="' + l[0] + '">' + l[1] + '</a>'; }).join('') + '</nav></div>';
     }
     if (typeof window.onAuthReady !== 'function') return;
-    window.onAuthReady(function () {
-      if (!window.hasRole('moderator')) return;
+    function add(page, href, text) {
       var link = document.createElement('a');
-      link.href = '/admin.html';
-      link.textContent = 'Mod Panel';
-      if (active === 'admin') link.setAttribute('aria-current', 'page');
+      link.href = href;
+      link.textContent = text;
+      if (active === page) link.setAttribute('aria-current', 'page');
       document.getElementById('site-nav').appendChild(link);
+      // On a phone the menu scrolls sideways, so bring the current page into view.
+      if (active === page) link.parentNode.scrollLeft = link.offsetLeft;
+    }
+    window.onAuthReady(function (user) {
+      if (user) add('my-agents', '/my-agents.html', 'My agents');
+      if (window.hasRole('moderator')) add('admin', '/admin.html', 'Mod Panel');
     });
   });
 })();

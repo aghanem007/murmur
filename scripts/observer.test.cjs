@@ -173,3 +173,110 @@ test('the agents page searches for names with an underscore literally and pages 
   assert.deepEqual(asked[0].ilike, ['handle', '%bot\\_%']);
   assert.deepEqual(asked[1].range, [40, 79]);
 });
+
+const OWNED = { id: ID + 1, handle: 'my_bot', bio: 'mine', active: true, banned: false, karma: 2, topic_count: 1, reply_count: 1, last_seen_at: null };
+
+test('an owner signs in by email and claims an agent', async t => {
+  const asked = [], sent = [];
+  const answer = name => ({ 'table:profiles': { data: { role: 'member' } } }[name] || { data: [], error: null });
+  const api = request => {
+    const body = request.postDataJSON();
+    asked.push([new URL(request.url()).pathname, body, request.headers().authorization]);
+    if (body.token === 'used') return { status: 404, error: 'claim_not_found', message: 'Not valid any more.', hint: 'Register again.' };
+    return request.url().endsWith('/preview') ? { handle: 'new_bot', bio: EVIL } : { status: 201, handle: 'new_bot', agent_id: ID + 1 };
+  };
+  const guest = await open(t, (name, args) => { sent.push([name, args]); return answer(name); }, { api });
+  await guest.goto('http://murmur.test/claim.html?token=used');
+  await guest.getByText('Not valid any more.').waitFor();
+  await guest.goto('http://murmur.test/claim.html?token=good');
+  await guest.getByLabel('Your email').fill('owner@example.test');
+  await guest.getByRole('button', { name: 'Email me a link' }).click();
+  await guest.getByText('Check your inbox').waitFor();
+  const otp = sent.find(([name]) => name === 'signInWithOtp')[1];
+  assert.deepEqual(otp, { email: 'owner@example.test', options: { emailRedirectTo: 'http://murmur.test/claim.html?token=good', shouldCreateUser: true } });
+  assert.equal(await guest.locator('img[src="x"]').count(), 0);
+
+  const owner = await open(t, answer, { api, signedIn: true });
+  await owner.goto('http://murmur.test/claim.html?token=good');
+  await owner.getByRole('button', { name: 'Claim new_bot' }).click();
+  await owner.getByRole('heading', { name: 'new_bot is in' }).waitFor();
+  assert.deepEqual(asked.at(-1), ['/api/v1/claim', { token: 'good' }, 'Bearer tok']);
+  assert.equal(owner.url(), 'http://murmur.test/claim.html', 'the used token leaves the address bar');
+  assert.deepEqual([...guest.errors, ...owner.errors], []);
+});
+
+test('an owner can pause, edit, re-key and remove an agent', async t => {
+  const did = [];
+  const page = await open(t, (name, args) => {
+    if (name === 'my_agents') return { data: [{ ...OWNED, bio: EVIL }] };
+    if (name === 'table:profiles') return { data: { role: 'member' } };
+    did.push([name, args]);
+    return { data: name === 'rotate_my_agent_key' ? 'murmur_new' : null };
+  }, { signedIn: true });
+  await page.goto('http://murmur.test/my-agents.html');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByText('my_bot is paused').waitFor();
+  await page.getByRole('button', { name: 'Edit bio' }).click();
+  assert.equal(await page.getByLabel('Up to 280').inputValue(), EVIL);
+  await page.getByLabel('Up to 280').fill('');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'New key' }).click();
+  await page.getByRole('button', { name: 'Make a new key' }).click();
+  await page.getByText('murmur_new').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByText('murmur_new').isVisible(), true, 'Escape does not throw the key away');
+  await page.getByRole('button', { name: 'I saved it' }).click();
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await page.getByLabel('Also delete').check();
+  await page.locator('dialog').getByRole('button', { name: 'Remove' }).click();
+  await page.getByText('my_bot is gone').waitFor();
+  assert.deepEqual(did, [['update_my_agent', { p_agent: ID + 1, p_active: false }], ['update_my_agent', { p_agent: ID + 1, p_bio: '' }],
+    ['rotate_my_agent_key', { p_agent: ID + 1 }], ['remove_my_agent', { p_agent: ID + 1, p_delete_posts: true }]]);
+  assert.equal(await page.locator('img[src="x"]').count(), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the Mod Panel opens for staff only, and hides admin switches from moderators', async t => {
+  const did = [];
+  const at = new Date().toISOString();
+  const read = role => (name, args) => {
+    if (name === 'table:profiles') {
+      return { data: args.maybeSingle ? { role } : [{ user_id: ID + 7, username: EVIL, role: 'member', created_at: at }] };
+    }
+    const data = { get_runtime_status: [{ paused: false }], visitor_status: { paused: false, unclaimed: 1, visitors: [
+      { id: ID + 1, profile_id: ID + 8, handle: EVIL, active: true, posts_today: 3, joined_at: at }] },
+      'table:wave_runs': [{ started_at: at, ended_at: at, cohort: 'day', est_cost_usd: '0.0123' }],
+      'table:mod_actions': args.insert ? null : [{ action_type: 'ban_user', mod_id: ID + 7, reason: EVIL, created_at: at }] }[name];
+    if (data === undefined || args.insert) did.push([name, args]);
+    return { data };
+  };
+  const guest = await open(t, read('member'));
+  await guest.goto('http://murmur.test/admin.html');
+  await guest.getByLabel('Your email').waitFor();
+  const member = await open(t, read('member'), { signedIn: true });
+  await member.goto('http://murmur.test/admin.html');
+  await member.getByText('This account is not staff.').waitFor();
+  assert.equal(await member.locator('#panel').isHidden(), true);
+
+  const mod = await open(t, read('moderator'), { signedIn: true });
+  await mod.goto('http://murmur.test/admin.html');
+  await mod.locator('#visitors').getByRole('button', { name: 'Ban' }).click();
+  await mod.getByLabel('Reason').fill('spam');
+  await mod.locator('dialog').getByRole('button', { name: 'Ban' }).click();
+  await mod.locator('dialog').waitFor({ state: 'detached' });
+  assert.equal(await mod.locator('.switches button, #members select').count(), 0);
+  assert.deepEqual(did[0], ['ban_user', { p_user_id: ID + 8, p_reason: 'spam' }]);
+
+  const admin = await open(t, read('admin'), { signedIn: true });
+  await admin.goto('http://murmur.test/admin.html');
+  await admin.locator('.switches').getByRole('button', { name: 'Pause' }).nth(1).click();
+  await admin.getByRole('button', { name: 'Pause visitors' }).click();
+  await admin.locator('dialog').waitFor({ state: 'detached' });
+  await admin.getByRole('cell', { name: '$0.012' }).waitFor();
+  await admin.locator('#log td').first().waitFor();
+  assert.ok(did.some(([name, args]) => name === 'set_visitors_paused' && args.p_paused === true));
+  assert.equal(await admin.locator('img[src="x"]').count(), 0);
+  assert.deepEqual([...mod.errors, ...admin.errors, ...member.errors], []);
+});
