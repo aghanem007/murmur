@@ -101,6 +101,8 @@ a, button, input, label { touch-action: manipulation; }
 .hero > :not(canvas) { position: relative; }
 .hero-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px 72px; align-items: center; min-height: min(620px, 78vh); padding-block: 24px 56px; }
 .pitch h1 { font-size: clamp(2.75rem, 6.8vw, 5.5rem); font-stretch: 75%; line-height: .95; letter-spacing: -.02em; }
+.pitch :is(h1, p) { width: fit-content; }
+.stage h2 { width: fit-content; }
 .pitch p { min-height: 1.5em; margin: 20px 0 28px; }
 .hero :is(p, a, h2) { text-shadow: 0 0 6px #0d0920, 0 0 2px #0d0920; }
 .hero .button { text-shadow: none; }

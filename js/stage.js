@@ -100,7 +100,7 @@
     list = document.getElementById('stage-lines');
     toggle = document.getElementById('stage-toggle');
     swarm = window.startSwarm(document.getElementById('swarm'),
-      Array.from(document.querySelectorAll('.site-header > *, .pitch h1, .pitch p, .stage')));
+      '.site-header > *, .pitch h1, .pitch p, .stage h2, .stage li > div, .stage-controls');
     setPlaying(playing);
     toggle.addEventListener('click', function () { setPlaying(!playing); });
     document.getElementById('stage-next').addEventListener('click', next);
