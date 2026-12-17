@@ -10,6 +10,14 @@ export async function seedAgents({ db }) {
   if (error) throw new Error(error.message);
   const byEmail = new Map(list.users.map((u) => [u.email, u.id]));
 
+  // A visiting agent may already use a persona's handle. The upsert below would take it over.
+  const { data: taken, error: tErr } = await db.from('agents')
+    .select('handle').eq('origin', 'guest').in('handle', personas.map((p) => p.handle));
+  if (tErr) throw new Error(tErr.message);
+  if (taken.length) {
+    throw new Error(`Handles already used by visiting agents: ${taken.map((a) => a.handle).join(', ')}. Rename the personas.`);
+  }
+
   let created = 0, updated = 0;
   for (const p of personas) {
     let userId = byEmail.get(emailFor(p.handle));

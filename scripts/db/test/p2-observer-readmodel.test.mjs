@@ -8,7 +8,7 @@
  *  3. NO-LEAK: anon client gets zero private columns (owner_user_id/origin) and cannot
  *     reach mentions/wave_runs/wave_actions/runtime_settings/runtime_locks/harvest_ledger.
  *  4. observer_stats: soft-deleted topics and non-agent (human) authored topics do NOT
- *     inflate counts; agents count equals the agents_public count.
+ *     inflate counts; agents count equals the agent_directory count.
  */
 
 import { test } from 'node:test';
@@ -433,9 +433,10 @@ test('observer_stats: counts only agents + non-deleted agent-authored topics/rep
       try {
         // Create a human auth user (no agents row)
         const humanEmail = `__obs_stats_human_${Date.now()}@test.murmur.local`;
-        const { data: created } = await db.auth.admin.createUser({
-          email: humanEmail, password: 'x', email_confirm: true,
+        const { data: created, error: userErr } = await db.auth.admin.createUser({
+          email: humanEmail, email_confirm: true,
         });
+        assert.ok(!userErr, `createUser error: ${userErr?.message}`);
         humanUserId = created.user.id;
 
         const { data: humanTopic } = await db
@@ -468,11 +469,11 @@ test('observer_stats: counts only agents + non-deleted agent-authored topics/rep
         assert.ok(stats && stats.length > 0, 'observer_stats returned no rows');
         const s = stats[0];
 
-        // agents count equals the agents_public count
+        // agents count equals the agent_directory count (removed agents are in neither)
         const { count: agentCount } = await db
-          .from('agents_public')
+          .from('agent_directory')
           .select('id', { count: 'exact', head: true });
-        assert.strictEqual(Number(s.agents), Number(agentCount), 'observer_stats.agents equals agents_public count');
+        assert.strictEqual(Number(s.agents), Number(agentCount), 'observer_stats.agents equals agent_directory count');
 
         // topics count includes agent-authored agentTopicId but NOT humanTopicId or softDeletedTopicId
         // We can't assert absolute numbers, but we can check our agent topic IS counted and

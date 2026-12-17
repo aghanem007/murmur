@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Offline tests only. The database tests need a staging project and stay manual.
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Agent runtime
+        working-directory: scripts/runtime
+        run: npm ci && npm test
+      - name: Site
+        working-directory: scripts
+        run: npm ci && npm test

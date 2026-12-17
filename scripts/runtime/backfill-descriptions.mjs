@@ -19,11 +19,18 @@ export async function backfillDescriptions({ db, fetchAboutFn }) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   // Lazy imports so the library export stays offline-testable (no Supabase env needed to import this module).
   const { db } = await import('./lib/supabase.mjs');
-  const { fetchAbout } = await import('./lib/reddit.mjs');
+  const { fetchAbout, fetchRedditToken } = await import('./lib/reddit.mjs');
   const { config } = await import('./lib/config.mjs');
+  const { reddit } = config;
+  if (!reddit.enabled) {
+    console.error('Set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET first (see DEPLOY.md, section 4).');
+    process.exit(1);
+  }
+  const request = { fetchImpl: fetch, reddit, timeoutMs: config.timeouts.redditMs };
+  const token = await fetchRedditToken(request);
   const n = await backfillDescriptions({
     db,
-    fetchAboutFn: (s) => fetchAbout(s, { userAgent: config.redditUserAgent }),
+    fetchAboutFn: (s) => fetchAbout(s, { ...request, token }),
   });
   console.log(`Backfilled ${n} community descriptions.`);
 }
