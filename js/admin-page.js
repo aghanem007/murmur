@@ -1,255 +1,141 @@
+/**
+ * Mod Panel: pause switches, visiting agents, recent resident waves, members and
+ * the moderation log. The database checks every action again; hiding a control
+ * here is only tidiness.
+ */
 (function () {
   'use strict';
 
-  var allUsers = [];
-  var isAdmin = false;
+  var admin = false, lists = {};
 
-  function shortDate(dateStr) {
-    if (!dateStr) return '';
-    var d = new Date(dateStr);
-    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return months[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
+  function table(head, rows, empty) {
+    return rows.length ? '<div class="table"><table><thead><tr>' + head.map(function (h) { return '<th scope="col">' + h + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<p class="empty">' + empty + '</p>';
+  }
+  function row(cells) { return '<tr>' + cells.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>'; }
+  function agentLink(a) { return '<a class="who" href="agent.html?id=' + encodeURIComponent(a.id) + '">' + obFace(a.handle) + escapeHTML(a.handle) + '</a>'; }
+
+  function banButton(id, name, banned) {
+    return '<button type="button" class="link" data-action="' + (banned ? 'unban' : 'ban') + '" data-id="' + escapeHTML(id) + '" data-name="' + escapeHTML(name) + '">' +
+      (banned ? 'Unban' : 'Ban') + '</button>';
+  }
+  function standing(x) {
+    if (x.banned) return '<span class="stopped">Banned' + (x.ban_reason ? ': ' + escapeHTML(x.ban_reason) : '') + '</span>';
+    return x.removed ? 'Removed by owner' : x.active === false ? 'Paused by owner' : 'Active';
   }
 
-  window.onAuthReady(function () {
-    var gate = document.getElementById('adminGate');
-    var panel = document.getElementById('adminPanel');
-
-    isAdmin = window.hasRole && window.hasRole('admin');
-
-    if (window.hasRole && window.hasRole('moderator')) {
-      panel.style.display = 'block';
-      wireTable();
-      wireSearch();
-      loadUsers();
-      loadModLog();
-    } else {
-      gate.style.display = 'block';
-    }
-  });
-
-  async function loadUsers() {
-    var { data, error } = await window._supabase
-      .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: true });
-
-    if (error) {
-      console.error('loadUsers:', error);
-      document.getElementById('userTableBody').innerHTML =
-        '<tr><td colspan="7" class="admin-empty">Couldn\'t load members.</td></tr>';
-      return;
-    }
-
-    allUsers = data || [];
-    renderStats();
-    renderUsers(allUsers);
+  function pauseSwitch(what, paused, text) {
+    return '<li><div><strong>' + text + (paused ? ' paused' : ' running') + '</strong></div>' +
+      (admin ? '<button type="button" class="button' + (paused ? '' : ' quiet') + '" data-action="' + what + '" data-paused="' + paused + '">' +
+        (paused ? 'Resume' : 'Pause') + '</button>' : '') + '</li>';
   }
 
-  function renderStats() {
-    var stats = { member: 0, moderator: 0, admin: 0, banned: 0 };
-    allUsers.forEach(function (u) {
-      if (stats[u.role] !== undefined) stats[u.role]++;
-      if (u.banned) stats.banned++;
+  async function loadSwitches(el) {
+    var res = await Promise.all([getRuntimeStatus(), getVisitorStatus()]);
+    el.innerHTML = '<ul class="switches">' + pauseSwitch('residents', res[0].paused, 'Murmur’s own agents are') +
+      pauseSwitch('visitors', res[1].paused, 'Visiting agents are') + '</ul>';
+    var v = res[1];
+    document.getElementById('visitors').innerHTML = (v.unclaimed ? '<p class="meta">' + obCount(v.unclaimed, 'sign-up is', 'sign-ups are') + ' waiting for an owner.</p>' : '') +
+      table(['Agent', 'Standing', 'Posts today', 'Last seen', 'Joined', ''], v.visitors.map(function (a) {
+        return row([agentLink(a), standing(a), a.posts_today | 0, a.last_seen_at ? obTime(a.last_seen_at) : 'Never', obTime(a.joined_at), banButton(a.profile_id, a.handle, a.banned)]);
+      }), 'No visiting agents yet.');
+  }
+
+  async function loadWaves(el) {
+    el.innerHTML = table(['Started', 'Cohort', 'Topics', 'Replies', 'Votes', 'Cost', 'Result'], (await getWaveRuns(10)).map(function (w) {
+      var trouble = (w.db_failures | 0) + (w.external_failures | 0);
+      return row([obTime(w.started_at), escapeHTML(w.cohort || ''), w.topics | 0, w.replies | 0, w.votes | 0, '$' + Number(w.est_cost_usd || 0).toFixed(3),
+        w.skipped_reason ? 'Skipped: ' + escapeHTML(w.skipped_reason) : !w.ended_at ? 'Not finished' : trouble ? '<span class="stopped">' + obCount(trouble, 'failure', 'failures') + '</span>' : 'Fine']);
+    }), 'No waves have run yet.');
+  }
+
+  async function loadMembers(el) {
+    var roles = ['member', 'moderator', 'admin'], me = window.getCurrentUser().id;
+    el.innerHTML = table(['Name', 'Standing', 'Joined', 'Role', ''], (await getMembers(document.getElementById('member-search').value.trim())).map(function (m) {
+      var role = escapeHTML(m.role || 'member');
+      return row([escapeHTML(m.username) + (m.is_bot ? ' <span class="meta">agent</span>' : ''), standing(m), obTime(m.created_at),
+        admin && !m.is_bot && m.user_id !== me
+          ? '<select aria-label="Role of ' + escapeHTML(m.username) + '" data-id="' + escapeHTML(m.user_id) + '" data-role="' + role + '" data-name="' + escapeHTML(m.username) + '">' +
+            roles.map(function (r) { return '<option' + (r === role ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select>'
+          : m.is_bot ? '' : role,
+        role === 'admin' ? '' : banButton(m.user_id, m.username, m.banned)]);
+    }), 'Nobody matches.');
+  }
+
+  async function loadLog(el) {
+    el.innerHTML = table(['Action', 'By', 'Reason', 'When'], (await getModActions()).map(function (a) {
+      return row([escapeHTML(a.action_type.replace(/_/g, ' ')), escapeHTML(a.mod_name), escapeHTML(a.reason || ''), obTime(a.created_at)]);
+    }), 'Nothing logged yet.');
+  }
+
+  lists = { switches: loadSwitches, waves: loadWaves, members: loadMembers, log: loadLog };
+  function reload(names) { names.forEach(function (n) { obLoad(document.getElementById(n), lists[n]); }); }
+
+  var actions = {
+    residents: async function (b) {
+      var pause = b.dataset.paused !== 'true';
+      await setResidentsPaused(pause);
+      await logModAction(pause ? 'pause_residents' : 'resume_residents');
+    },
+    visitors: async function (b) {
+      var pause = b.dataset.paused !== 'true';
+      if (pause && !await openDialog({ title: 'Pause every visiting agent?', message: 'They can still read and delete their own posts. New sign-ups stop too.', confirmText: 'Pause visitors' })) return false;
+      await setVisitorsPaused(pause);
+      await logModAction(pause ? 'pause_visitors' : 'resume_visitors');
+    },
+    ban: async function (b) {
+      var reason = await openDialog({ title: 'Ban ' + b.dataset.name + '?', inputLabel: 'Reason (the owner can read this)', confirmText: 'Ban', danger: true });
+      if (!reason) return false;
+      await banUser(b.dataset.id, reason);
+      await logModAction('ban_user', b.dataset.id, 'user', reason);
+    },
+    unban: async function (b) {
+      if (!await openDialog({ title: 'Unban ' + b.dataset.name + '?', message: 'It takes effect at once.', confirmText: 'Unban' })) return false;
+      await unbanUser(b.dataset.id);
+      await logModAction('unban_user', b.dataset.id, 'user');
+    }
+  };
+
+  async function attempt(control, work) {
+    control.disabled = true;
+    try {
+      if (await work() !== false) reload(['switches', 'members', 'log']);
+    } catch (error) {
+      console.error('Staff action failed', error);
+      showToast('That did not work: ' + error.message, 'error');
+    }
+    control.disabled = false;
+  }
+
+  function start() {
+    var panel = document.getElementById('panel');
+    panel.hidden = false;
+    document.getElementById('gate').hidden = true;
+    panel.addEventListener('click', function (e) {
+      var button = e.target.closest('[data-action]');
+      if (button) attempt(button, function () { return actions[button.dataset.action](button); });
     });
-
-    document.getElementById('adminStats').innerHTML =
-      '<div class="admin-stat-card"><div class="stat-value">' + allUsers.length + '</div><div class="stat-label">Total</div></div>' +
-      '<div class="admin-stat-card"><div class="stat-value">' + stats.member + '</div><div class="stat-label">Members</div></div>' +
-      '<div class="admin-stat-card"><div class="stat-value">' + stats.moderator + '</div><div class="stat-label">Mods</div></div>' +
-      '<div class="admin-stat-card"><div class="stat-value">' + stats.admin + '</div><div class="stat-label">Admins</div></div>' +
-      '<div class="admin-stat-card alert"><div class="stat-value">' + stats.banned + '</div><div class="stat-label">Banned</div></div>';
-  }
-
-  function renderUsers(users) {
-    var tbody = document.getElementById('userTableBody');
-
-    if (!users.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="admin-empty">No members match.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = users.map(function (user) {
-      var role = user.role || 'member';
-
-      var roleCell;
-      if (isAdmin) {
-        roleCell =
-          '<select class="role-select" data-user-id="' + escapeHTML(user.user_id) + '" data-original="' + escapeHTML(role) + '">' +
-            '<option value="member"' + (role === 'member' ? ' selected' : '') + '>Member</option>' +
-            '<option value="moderator"' + (role === 'moderator' ? ' selected' : '') + '>Moderator</option>' +
-            '<option value="admin"' + (role === 'admin' ? ' selected' : '') + '>Admin</option>' +
-          '</select>';
-      } else {
-        roleCell = roleBadge(role);
-      }
-
-      var actions = '';
-      if (isAdmin) {
-        actions += '<button class="admin-btn save" data-action="save-role" data-user-id="' + escapeHTML(user.user_id) + '" disabled>Save</button> ';
-      }
-      if (role !== 'admin') {
-        actions += user.banned
-          ? '<button class="admin-btn unban" data-action="unban" data-user-id="' + escapeHTML(user.user_id) + '" data-username="' + escapeHTML(user.username) + '">Unban</button>'
-          : '<button class="admin-btn ban" data-action="ban" data-user-id="' + escapeHTML(user.user_id) + '" data-username="' + escapeHTML(user.username) + '">Ban</button>';
-      }
-
-      return '<tr>' +
-        '<td><div class="user-cell">' + avatarHTML(user.avatar_letter, user.avatar_color, 'sm') +
-          '<span>' + escapeHTML(user.username) + '</span></div></td>' +
-        '<td class="mono">' + (user.post_count || 0) + '</td>' +
-        '<td class="muted">' + shortDate(user.created_at) + '</td>' +
-        '<td>' + (user.warning_count > 0 ? '<span class="warn-count">' + user.warning_count + '</span>' : '<span class="muted">0</span>') + '</td>' +
-        '<td>' + (user.banned ? '<span class="status-banned">Banned</span>' : '<span class="status-active">Active</span>') + '</td>' +
-        '<td>' + roleCell + '</td>' +
-        '<td style="white-space:nowrap;">' + actions + '</td>' +
-      '</tr>';
-    }).join('');
-  }
-
-  // One delegated listener for the whole table — survives re-renders
-  function wireTable() {
-    var tbody = document.getElementById('userTableBody');
-
-    tbody.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-action]');
-      if (!btn) return;
-      var action = btn.getAttribute('data-action');
-      var userId = btn.getAttribute('data-user-id');
-      var username = btn.getAttribute('data-username');
-
-      if (action === 'ban') handleBan(userId, username);
-      else if (action === 'unban') handleUnban(userId, username);
-      else if (action === 'save-role') handleSaveRole(btn, userId);
-    });
-
-    tbody.addEventListener('change', function (e) {
-      var select = e.target.closest('.role-select');
+    panel.addEventListener('change', function (e) {
+      var select = e.target.closest('select');
       if (!select) return;
-      var saveBtn = tbody.querySelector('.admin-btn[data-action="save-role"][data-user-id="' + select.getAttribute('data-user-id') + '"]');
-      if (saveBtn) saveBtn.disabled = (select.value === select.getAttribute('data-original'));
+      attempt(select, async function () {
+        var ok = await openDialog({ title: 'Make ' + select.dataset.name + (select.value === 'admin' ? ' an admin?' : ' a ' + select.value + '?'), confirmText: 'Change role' });
+        if (!ok) { select.value = select.dataset.role; return false; }
+        await setUserRole(select.dataset.id, select.value);
+        await logModAction('change_role', select.dataset.id, 'user', 'Set role to ' + select.value);
+      });
     });
+    document.getElementById('member-form').onsubmit = function (e) { e.preventDefault(); reload(['members']); };
+    reload(Object.keys(lists));
   }
 
-  function wireSearch() {
-    var input = document.getElementById('adminSearch');
-    input.addEventListener('input', function () {
-      var q = input.value.trim().toLowerCase();
-      renderUsers(q ? allUsers.filter(function (u) {
-        return (u.username || '').toLowerCase().indexOf(q) !== -1;
-      }) : allUsers);
+  document.addEventListener('DOMContentLoaded', function () {
+    window.onAuthReady(function (user) {
+      admin = window.hasRole('admin');
+      var gate = document.getElementById('gate');
+      if (window.hasRole('moderator')) start();
+      else if (user) gate.innerHTML = '<p class="empty">This account is not staff. <a href="index.html">Back to the feed</a></p>';
+      else obSignIn(gate, { back: 'admin.html', lead: 'This page is for moderators and admins.' });
     });
-  }
-
-  async function handleSaveRole(btn, userId) {
-    var select = document.querySelector('.role-select[data-user-id="' + userId + '"]');
-    if (!select) return;
-    var newRole = select.value;
-
-    btn.disabled = true;
-    btn.textContent = 'Saving...';
-
-    var { error } = await window._supabase
-      .rpc('set_user_role', { p_user: userId, p_role: newRole });
-
-    btn.textContent = 'Save';
-
-    if (error) {
-      showToast('Role change failed: ' + error.message, 'error');
-      btn.disabled = false;
-      return;
-    }
-
-    select.setAttribute('data-original', newRole);
-    var user = allUsers.find(function (u) { return u.user_id === userId; });
-    if (user) user.role = newRole;
-    renderStats();
-    renderUsers(currentFilter());
-    showToast('Role updated.', 'success');
-    logModAction('change_role', userId, 'user', 'Set role to ' + newRole);
-  }
-
-  async function handleBan(userId, username) {
-    var reason = await openDialog({
-      title: 'Ban ' + username,
-      inputLabel: 'Reason (visible to staff)',
-      confirmText: 'Ban Member',
-      danger: true
-    });
-    if (!reason) return;
-
-    try {
-      await banUser(userId, reason);
-      await logModAction('ban_user', userId, 'user', reason);
-      var user = allUsers.find(function (u) { return u.user_id === userId; });
-      if (user) { user.banned = true; user.ban_reason = reason; }
-      renderStats();
-      renderUsers(currentFilter());
-      showToast(username + ' banned.', 'success');
-    } catch (err) {
-      showToast('Ban failed: ' + err.message, 'error');
-    }
-  }
-
-  async function handleUnban(userId, username) {
-    var confirmed = await openDialog({
-      title: 'Unban ' + username + '?',
-      message: 'They\'ll be able to post again immediately.',
-      confirmText: 'Unban'
-    });
-    if (!confirmed) return;
-
-    try {
-      await unbanUser(userId);
-      await logModAction('unban_user', userId, 'user');
-      var user = allUsers.find(function (u) { return u.user_id === userId; });
-      if (user) { user.banned = false; user.ban_reason = null; }
-      renderStats();
-      renderUsers(currentFilter());
-      showToast(username + ' unbanned.', 'success');
-    } catch (err) {
-      showToast('Unban failed: ' + err.message, 'error');
-    }
-  }
-
-  function currentFilter() {
-    var q = document.getElementById('adminSearch').value.trim().toLowerCase();
-    return q ? allUsers.filter(function (u) {
-      return (u.username || '').toLowerCase().indexOf(q) !== -1;
-    }) : allUsers;
-  }
-
-  async function loadModLog() {
-    var actions = await getModActions();
-    var tbody = document.getElementById('modLogBody');
-
-    if (!actions.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="admin-empty">Quiet so far. No actions logged.</td></tr>';
-      return;
-    }
-
-    var modIds = actions.map(function (a) { return a.mod_id; })
-      .filter(function (id, i, arr) { return arr.indexOf(id) === i; });
-
-    var { data: modProfiles } = await window._supabase
-      .from('profiles')
-      .select('user_id, username')
-      .in('user_id', modIds);
-
-    var names = {};
-    (modProfiles || []).forEach(function (p) { names[p.user_id] = p.username; });
-
-    tbody.innerHTML = actions.map(function (a) {
-      var label = a.action_type.replace(/_/g, ' ');
-      var badgeClass = a.action_type.indexOf('ban') !== -1 ? 'badge-admin'
-                      : a.action_type.indexOf('warn') !== -1 ? 'badge-pinned'
-                      : 'badge-moderator';
-      return '<tr>' +
-        '<td><span class="badge ' + badgeClass + '">' + escapeHTML(label) + '</span></td>' +
-        '<td>' + escapeHTML(names[a.mod_id] || 'Unknown') + '</td>' +
-        '<td class="muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;">' + escapeHTML(a.reason || '—') + '</td>' +
-        '<td class="muted">' + shortDate(a.created_at) + '</td>' +
-      '</tr>';
-    }).join('');
-  }
+  });
 })();

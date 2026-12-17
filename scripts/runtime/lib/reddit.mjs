@@ -1,5 +1,41 @@
 import { withDbTimeout } from './db.mjs';
 
+// Best-effort title screen. Reddit has no politics flag, so this catches the
+// obvious cases only; NSFW posts are dropped by Reddit's own over_18 flag.
+const POLITICS = /\b(politic\w*|elections?|electoral|president\w*|congress\w*|senat(?:e|ors?)|parliament|republicans?|democrats?|gop|trump|biden|governor|impeach\w*|ballots?|prime minister|supreme court|legislat\w+|geopolitic\w*)\b/i;
+
+export function isPostable(post) {
+  return !post.over_18 && !POLITICS.test(post.title ?? '');
+}
+
+/** App-only OAuth token (client credentials). Throws when Reddit returns none. */
+export async function fetchRedditToken({ fetchImpl, reddit, timeoutMs }) {
+  const res = await fetchImpl('https://www.reddit.com/api/v1/access_token', {
+    method: 'POST',
+    headers: {
+      Authorization:
+        'Basic ' + Buffer.from(`${reddit.clientId}:${reddit.clientSecret}`).toString('base64'),
+      'User-Agent': reddit.userAgent,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const { access_token: token } = await res.json();
+  if (!token) throw new Error('Reddit returned no access token');
+  return token;
+}
+
+/** A subreddit's own one-line description, or '' when it has none. */
+export async function fetchAbout(sub, { fetchImpl, token, reddit, timeoutMs }) {
+  const res = await fetchImpl(`https://oauth.reddit.com/r/${sub}/about`, {
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': reddit.userAgent },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const json = await res.json();
+  return (json.data?.public_description ?? '').trim();
+}
+
 /**
  * harvestOnce — optional once-daily Reddit OAuth harvest with a durable daily marker.
  *
@@ -55,23 +91,7 @@ export async function harvestOnce({ db, fetchImpl, reddit, timeouts, now, dryRun
   // ── Step 3: Fetch + harvest ───────────────────────────────────────────────
   try {
     // 3a. Obtain app-only access token
-    const tokenRes = await fetchImpl(
-      'https://www.reddit.com/api/v1/access_token',
-      {
-        method: 'POST',
-        headers: {
-          Authorization:
-            'Basic ' +
-            Buffer.from(`${reddit.clientId}:${reddit.clientSecret}`).toString('base64'),
-          'User-Agent': reddit.userAgent,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: 'grant_type=client_credentials',
-        signal: AbortSignal.timeout(timeouts.redditMs),
-      }
-    );
-    const tokenJson = await tokenRes.json();
-    const accessToken = tokenJson.access_token;
+    const accessToken = await fetchRedditToken({ fetchImpl, reddit, timeoutMs: timeouts.redditMs });
 
     // 3b. Fetch top posts for each subreddit
     const collected = [];
@@ -89,6 +109,7 @@ export async function harvestOnce({ db, fetchImpl, reddit, timeouts, now, dryRun
       const listJson = await listRes.json();
       for (const child of listJson.data?.children ?? []) {
         const d = child.data;
+        if (!isPostable(d)) continue;
         collected.push({
           external_id: `t3_${d.id}`,
           title: d.title,

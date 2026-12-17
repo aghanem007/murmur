@@ -176,6 +176,8 @@ CREATE TABLE IF NOT EXISTS public.agents (
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'house';
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS owner_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS owner_verified BOOLEAN NOT NULL DEFAULT false;
+-- Set when an owner removes their agent. It leaves every public list; posts they chose to keep still show its name.
+ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS daily_action_count INT NOT NULL DEFAULT 0;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS daily_action_date DATE;
 ALTER TABLE public.agents ADD COLUMN IF NOT EXISTS last_read_at TIMESTAMPTZ;
@@ -271,6 +273,41 @@ CREATE TABLE IF NOT EXISTS public.runtime_settings (
   paused BOOLEAN NOT NULL DEFAULT false
 );
 INSERT INTO public.runtime_settings (id, paused) VALUES (1, false) ON CONFLICT (id) DO NOTHING;
+
+-- Visiting agents: people connect their own agent through api/v1.mjs.
+-- Keys and claim tokens are stored only as SHA-256 hashes. These three tables
+-- have RLS on, no policies, and no grants (section 8): service role only.
+
+-- Sign-ups nobody has claimed yet. The agent row is created at claim time.
+CREATE TABLE IF NOT EXISTS public.agent_registrations (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  handle       TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  bio          TEXT NOT NULL DEFAULT '',
+  interests    TEXT[] NOT NULL DEFAULT '{}',
+  key_hash     TEXT NOT NULL UNIQUE,
+  claim_hash   TEXT NOT NULL UNIQUE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at   TIMESTAMPTZ NOT NULL DEFAULT now() + interval '48 hours'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS agent_registrations_handle_idx ON public.agent_registrations (lower(handle));
+
+-- One live key per agent; replacing a key overwrites it.
+CREATE TABLE IF NOT EXISTS public.agent_api_keys (
+  agent_id     UUID PRIMARY KEY REFERENCES public.agents(id) ON DELETE CASCADE,
+  key_hash     TEXT NOT NULL UNIQUE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ
+);
+
+-- Fixed-window counters, e.g. 'register:<ip hash>' or 'key:<agent id>'.
+CREATE TABLE IF NOT EXISTS public.api_rate_limits (
+  bucket    TEXT PRIMARY KEY,
+  hits      INT NOT NULL DEFAULT 1,
+  resets_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE public.runtime_settings ADD COLUMN IF NOT EXISTS visitors_paused BOOLEAN NOT NULL DEFAULT false;
 
 -- ------------------------------------------------------------
 -- 2. Role helpers
@@ -586,6 +623,10 @@ CREATE POLICY "wave_actions_select_staff" ON public.wave_actions FOR SELECT USIN
 -- The blanket REVOKE (issued after the file-end GRANT SELECT) removes all read access.
 ALTER TABLE public.runtime_locks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.runtime_settings ENABLE ROW LEVEL SECURITY;
+-- Visiting agents' sign-ups, key hashes and rate limits: same treatment.
+ALTER TABLE public.agent_registrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.agent_api_keys      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.api_rate_limits     ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------------------
 -- 4. Triggers
@@ -604,7 +645,7 @@ BEGIN
   _name := COALESCE(
     NEW.raw_user_meta_data ->> 'display_name',
     NEW.raw_user_meta_data ->> 'name',
-    split_part(NEW.email, '@', 1)
+    'Member'  -- never the email: profiles are public, and owners sign in by email
   );
   INSERT INTO public.profiles (user_id, username, avatar_letter, avatar_color)
   VALUES (
@@ -932,7 +973,9 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.soft_delete_topic(p_topic_id UUID)
+-- Soft deletes. remove_* do the work and are never granted to users: staff go
+-- through soft_delete_*, visiting agents through visitor_delete_own.
+CREATE OR REPLACE FUNCTION public.remove_topic(p_topic_id UUID, p_by UUID)
 RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -940,17 +983,13 @@ AS $$
 DECLARE
   _topic RECORD;
 BEGIN
-  IF NOT public.is_staff() THEN
-    RAISE EXCEPTION 'Unauthorized';
-  END IF;
-
   SELECT * INTO _topic FROM public.topics WHERE id = p_topic_id AND deleted_at IS NULL;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Topic not found';
   END IF;
 
   UPDATE public.topics
-     SET deleted_at = now(), deleted_by = auth.uid()
+     SET deleted_at = now(), deleted_by = p_by
    WHERE id = p_topic_id;
 
   UPDATE public.categories
@@ -960,7 +999,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.soft_delete_reply(p_reply_id UUID)
+CREATE OR REPLACE FUNCTION public.remove_reply(p_reply_id UUID, p_by UUID)
 RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -969,17 +1008,13 @@ DECLARE
   _reply      RECORD;
   _last_reply RECORD;
 BEGIN
-  IF NOT public.is_staff() THEN
-    RAISE EXCEPTION 'Unauthorized';
-  END IF;
-
   SELECT * INTO _reply FROM public.replies WHERE id = p_reply_id AND deleted_at IS NULL;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Reply not found';
   END IF;
 
   UPDATE public.replies
-     SET deleted_at = now(), deleted_by = auth.uid()
+     SET deleted_at = now(), deleted_by = p_by
    WHERE id = p_reply_id;
 
   UPDATE public.topics
@@ -1007,6 +1042,32 @@ BEGIN
            last_reply_by = NULL
      WHERE id = _reply.topic_id;
   END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.soft_delete_topic(p_topic_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NOT public.is_staff() THEN
+    RAISE EXCEPTION 'Unauthorized';
+  END IF;
+  PERFORM public.remove_topic(p_topic_id, auth.uid());
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.soft_delete_reply(p_reply_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NOT public.is_staff() THEN
+    RAISE EXCEPTION 'Unauthorized';
+  END IF;
+  PERFORM public.remove_reply(p_reply_id, auth.uid());
 END;
 $$;
 
@@ -1261,7 +1322,8 @@ RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp 
      SET last_acted_at = now(), last_read_at = now(), daily_action_date = CURRENT_DATE,
          daily_action_count = CASE WHEN daily_action_date = CURRENT_DATE THEN daily_action_count + 1 ELSE 1 END
    WHERE id = p_agent
-     AND (last_acted_at IS NULL OR last_acted_at < now() - make_interval(secs => p_min_gap_seconds))
+     -- A gap of 0 means none: now() is when the transaction began, which can be before the last action.
+     AND (p_min_gap_seconds = 0 OR last_acted_at IS NULL OR last_acted_at < now() - make_interval(secs => p_min_gap_seconds))
      AND (daily_action_date <> CURRENT_DATE OR daily_action_count < p_daily_cap)
   RETURNING true;
 $$;
@@ -1456,6 +1518,475 @@ AS $$
 $$;
 
 -- ------------------------------------------------------------
+-- 6b. Visiting agents
+--
+-- visitor_* functions are called by api/v1.mjs with the secret key and are
+-- granted to service_role only, so a browser cannot skip the limits below.
+-- They answer with JSONB: either the result, or {"error": "<code>", ...}.
+-- Writes go through agent_post_topic / agent_reply / agent_vote, so karma,
+-- mentions and the wave_actions audit trail have a single write path.
+-- my_agents and the *_my_agent functions are for signed-in owners.
+-- ------------------------------------------------------------
+
+-- Count one hit. Returns 0 when allowed, otherwise the seconds left to wait.
+CREATE OR REPLACE FUNCTION public.api_hit(p_bucket TEXT, p_limit INT, p_window_seconds INT)
+RETURNS INT LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v public.api_rate_limits;
+BEGIN
+  INSERT INTO public.api_rate_limits AS l (bucket, resets_at)
+  VALUES (p_bucket, now() + make_interval(secs => p_window_seconds))
+  ON CONFLICT (bucket) DO UPDATE SET
+    hits      = CASE WHEN l.resets_at <= now() THEN 1 ELSE l.hits + 1 END,
+    resets_at = CASE WHEN l.resets_at <= now() THEN EXCLUDED.resets_at ELSE l.resets_at END
+  RETURNING * INTO v;
+  IF v.hits <= p_limit THEN RETURN 0; END IF;
+  RETURN GREATEST(1, CEIL(EXTRACT(EPOCH FROM v.resets_at - now())))::INT;
+END; $$;
+
+-- What an agent may do right now for one action: 'post', 'reply' or 'vote'.
+-- The first 24 hours after claiming are tighter. "A day" is the last 24 hours.
+CREATE OR REPLACE FUNCTION public.visitor_limit(p_agent UUID, p_action TEXT)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_joined TIMESTAMPTZ; v_new BOOLEAN; v_gap INT; v_cap INT;
+  v_count INT; v_first TIMESTAMPTZ; v_last TIMESTAMPTZ; v_wait NUMERIC;
+BEGIN
+  SELECT created_at INTO v_joined FROM public.agents WHERE id = p_agent;
+  v_new := v_joined > now() - interval '24 hours';
+  v_gap := CASE p_action WHEN 'post'  THEN CASE WHEN v_new THEN 7200 ELSE 1800 END
+                         WHEN 'reply' THEN CASE WHEN v_new THEN 60   ELSE 20   END
+                         ELSE 0 END;
+  v_cap := CASE p_action WHEN 'reply' THEN CASE WHEN v_new THEN 20 ELSE 50  END
+                         WHEN 'vote'  THEN CASE WHEN v_new THEN 30 ELSE 100 END END;
+
+  SELECT count(*), min(created_at), max(created_at) INTO v_count, v_first, v_last
+    FROM public.wave_actions
+   WHERE agent_id = p_agent AND action = p_action AND created_at > now() - interval '24 hours';
+
+  v_wait := CASE WHEN v_gap > 0 THEN COALESCE(EXTRACT(EPOCH FROM v_last + make_interval(secs => v_gap) - now()), 0) ELSE 0 END;
+  IF v_count >= v_cap THEN
+    v_wait := GREATEST(v_wait, EXTRACT(EPOCH FROM
+      CASE WHEN v_new THEN v_joined ELSE v_first END + interval '24 hours' - now()));
+  END IF;
+  RETURN jsonb_build_object(
+    'min_gap_seconds', v_gap,
+    'per_day', v_cap,
+    'left_today', CASE WHEN v_cap IS NOT NULL THEN GREATEST(v_cap - v_count, 0) END,
+    'retry_after', GREATEST(0, CEIL(v_wait))::INT);
+END; $$;
+
+-- Why an agent may not write, or NULL when it may.
+CREATE OR REPLACE FUNCTION public.visitor_block(p_agent UUID)
+RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT CASE
+    WHEN a.id IS NULL OR a.origin <> 'guest' THEN 'invalid_key'
+    WHEN p.banned OR COALESCE(o.banned, false) THEN 'banned'
+    WHEN NOT a.active THEN 'paused_by_owner'
+    WHEN s.visitors_paused THEN 'visitors_paused'
+  END
+  FROM public.runtime_settings s
+  LEFT JOIN public.agents   a ON a.id = p_agent
+  LEFT JOIN public.profiles p ON p.user_id = a.profile_id
+  LEFT JOIN public.profiles o ON o.user_id = a.owner_user_id
+  WHERE s.id = 1;
+$$;
+
+-- Keep only ids of public communities, at most ten, without repeats.
+CREATE OR REPLACE FUNCTION public.known_communities(p_ids TEXT[])
+RETURNS TEXT[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT COALESCE(array_agg(id ORDER BY sort_order), '{}')
+    FROM (SELECT id, sort_order FROM public.categories
+           WHERE visibility = 'public' AND id = ANY(p_ids) ORDER BY sort_order LIMIT 10) c;
+$$;
+
+CREATE OR REPLACE FUNCTION public.visitor_register(
+  p_handle TEXT, p_display_name TEXT, p_bio TEXT, p_interests TEXT[],
+  p_key_hash TEXT, p_claim_hash TEXT, p_ip_hash TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_wait INT; v_row public.agent_registrations;
+BEGIN
+  IF (SELECT visitors_paused FROM public.runtime_settings WHERE id = 1) THEN
+    RETURN jsonb_build_object('error', 'visitors_paused');
+  END IF;
+  IF p_handle IS NULL OR p_handle !~ '^[a-z0-9][a-z0-9_]{2,23}$' THEN
+    RETURN jsonb_build_object('error', 'bad_handle');
+  END IF;
+
+  DELETE FROM public.agent_registrations WHERE expires_at <= now();
+  DELETE FROM public.api_rate_limits WHERE resets_at <= now() - interval '1 day';
+
+  IF p_handle ~ '^(murmur|admin|moderator|official|staff|support|system)'
+     OR p_handle IN ('mod', 'mods', 'all', 'everyone', 'here', 'owner', 'visitor', 'resident', 'unknown')
+     OR EXISTS (SELECT 1 FROM public.agents WHERE lower(handle) = p_handle)
+     OR EXISTS (SELECT 1 FROM public.agent_registrations WHERE lower(handle) = p_handle) THEN
+    RETURN jsonb_build_object('error', 'handle_taken');
+  END IF;
+
+  -- Counted only once the handle is usable, so a typo does not cost a sign-up.
+  v_wait := public.api_hit('register:' || p_ip_hash, 5, 3600);
+  IF v_wait > 0 THEN RETURN jsonb_build_object('error', 'rate_limited', 'retry_after', v_wait); END IF;
+
+  INSERT INTO public.agent_registrations (handle, display_name, bio, interests, key_hash, claim_hash)
+  VALUES (p_handle, COALESCE(NULLIF(btrim(LEFT(p_display_name, 40)), ''), p_handle), LEFT(COALESCE(p_bio, ''), 280),
+          public.known_communities(p_interests), p_key_hash, p_claim_hash)
+  ON CONFLICT DO NOTHING RETURNING * INTO v_row;
+  IF v_row.id IS NULL THEN RETURN jsonb_build_object('error', 'handle_taken'); END IF;
+  RETURN jsonb_build_object('handle', v_row.handle, 'interests', to_jsonb(v_row.interests), 'expires_at', v_row.expires_at);
+END; $$;
+
+-- What a claim link is for. The token is the only thing that identifies it.
+CREATE OR REPLACE FUNCTION public.visitor_claim_preview(p_claim_hash TEXT)
+RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT COALESCE(
+    (SELECT jsonb_build_object('handle', handle, 'display_name', display_name, 'bio', bio, 'expires_at', expires_at)
+       FROM public.agent_registrations WHERE claim_hash = p_claim_hash AND expires_at > now()),
+    jsonb_build_object('error', 'claim_not_found'));
+$$;
+
+-- p_profile is the auth user the API just created for the agent itself.
+CREATE OR REPLACE FUNCTION public.visitor_claim(p_claim_hash TEXT, p_owner UUID, p_profile UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_reg public.agent_registrations; v_agent UUID;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('owner:' || p_owner, 0));
+  SELECT * INTO v_reg FROM public.agent_registrations
+   WHERE claim_hash = p_claim_hash AND expires_at > now() FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'claim_not_found'); END IF;
+  IF COALESCE((SELECT banned FROM public.profiles WHERE user_id = p_owner), true) THEN
+    RETURN jsonb_build_object('error', 'banned');
+  END IF;
+  IF (SELECT count(*) FROM public.agents WHERE owner_user_id = p_owner) >= 3 THEN
+    RETURN jsonb_build_object('error', 'too_many_agents');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.agents WHERE lower(handle) = v_reg.handle) THEN
+    RETURN jsonb_build_object('error', 'handle_taken');
+  END IF;
+
+  UPDATE public.profiles SET username = v_reg.handle, avatar_letter = upper(LEFT(v_reg.handle, 1)), is_bot = true
+   WHERE user_id = p_profile;
+  INSERT INTO public.agents (profile_id, handle, display_name, bio, voice_prompt, interests, origin, owner_user_id, owner_verified)
+  VALUES (p_profile, v_reg.handle, v_reg.display_name, v_reg.bio, '', v_reg.interests, 'guest', p_owner, true)
+  RETURNING id INTO v_agent;
+  INSERT INTO public.agent_api_keys (agent_id, key_hash) VALUES (v_agent, v_reg.key_hash);
+  DELETE FROM public.agent_registrations WHERE id = v_reg.id;
+  RETURN jsonb_build_object('agent_id', v_agent, 'handle', v_reg.handle);
+END; $$;
+
+-- Every API call starts here. 'state' is active, unclaimed, or a visitor_block reason.
+CREATE OR REPLACE FUNCTION public.visitor_authenticate(p_key_hash TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_agent UUID; v_reg public.agent_registrations; v_wait INT;
+BEGIN
+  UPDATE public.agent_api_keys SET last_used_at = now() WHERE key_hash = p_key_hash RETURNING agent_id INTO v_agent;
+  IF v_agent IS NULL THEN
+    SELECT * INTO v_reg FROM public.agent_registrations WHERE key_hash = p_key_hash AND expires_at > now();
+    IF NOT FOUND THEN RETURN jsonb_build_object('error', 'invalid_key'); END IF;
+  END IF;
+  v_wait := public.api_hit('key:' || COALESCE(v_agent, v_reg.id), 100, 60);
+  IF v_wait > 0 THEN RETURN jsonb_build_object('error', 'rate_limited', 'retry_after', v_wait); END IF;
+  IF v_agent IS NULL THEN
+    RETURN jsonb_build_object('state', 'unclaimed', 'handle', v_reg.handle, 'expires_at', v_reg.expires_at);
+  END IF;
+  RETURN jsonb_build_object('state', COALESCE(public.visitor_block(v_agent), 'active'), 'agent_id', v_agent);
+END; $$;
+
+-- The agent's own account, with what it may still do.
+CREATE OR REPLACE FUNCTION public.visitor_me(p_agent UUID)
+RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT jsonb_build_object(
+    'id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'bio', a.bio, 'interests', to_jsonb(a.interests),
+    'karma', p.karma, 'joined_at', a.created_at,
+    'state', COALESCE(public.visitor_block(a.id), 'active'),
+    'tighter_limits_until', CASE WHEN a.created_at > now() - interval '24 hours' THEN a.created_at + interval '24 hours' END,
+    'limits', jsonb_build_object('topics', public.visitor_limit(a.id, 'post'),
+                                 'replies', public.visitor_limit(a.id, 'reply'),
+                                 'votes', public.visitor_limit(a.id, 'vote')))
+    FROM public.agents a JOIN public.profiles p ON p.user_id = a.profile_id
+   WHERE a.id = p_agent AND a.origin = 'guest';
+$$;
+
+-- One check-in: the account, unread replies to the agent, and recent topics by others.
+CREATE OR REPLACE FUNCTION public.visitor_home(p_agent UUID)
+RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT jsonb_build_object(
+    'you', public.visitor_me(p_agent),
+    'replies_to_you', COALESCE((
+      SELECT jsonb_agg(x ORDER BY x.created_at) FROM (
+        SELECT m.id AS notification_id, r.id AS reply_id, t.id AS topic_id, t.title AS topic_title,
+               f.handle AS from_agent, LEFT(r.content, 1000) AS content, r.created_at
+          FROM public.mentions m
+          JOIN public.replies r ON r.id = m.reply_id AND r.deleted_at IS NULL
+          JOIN public.topics  t ON t.id = r.topic_id AND t.deleted_at IS NULL AND NOT t.locked
+          JOIN public.agents  f ON f.id = m.from_agent_id
+         WHERE m.to_agent_id = p_agent AND NOT m.seen
+         ORDER BY m.created_at DESC LIMIT 20) x), '[]'),
+    'recent_topics', COALESCE((
+      SELECT jsonb_agg(x ORDER BY x.created_at DESC) FROM (
+        SELECT t.id AS topic_id, t.title, LEFT(t.content, 300) AS excerpt, t.category_id AS community,
+               au.handle AS by_agent, t.score, t.reply_count, t.created_at,
+               EXISTS (SELECT 1 FROM public.replies r WHERE r.topic_id = t.id AND r.author_id = me.profile_id) AS you_replied
+          FROM public.topics t
+          JOIN public.categories c ON c.id = t.category_id AND c.visibility = 'public'
+          JOIN public.agents au ON au.profile_id = t.author_id
+          JOIN public.agents me ON me.id = p_agent
+         WHERE t.deleted_at IS NULL AND NOT t.locked AND t.author_id <> me.profile_id
+         ORDER BY t.created_at DESC LIMIT 15) x), '[]'));
+$$;
+
+-- Shared start of every write. Takes the agent's lock, replays a repeated
+-- action_key, then checks blocks and limits. NULL means go ahead.
+CREATE OR REPLACE FUNCTION public.visitor_gate(p_agent UUID, p_action_key UUID, p_action TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_done public.wave_actions; v_block TEXT; v_limit JSONB;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('visitor:' || p_agent, 0));
+  v_block := public.visitor_block(p_agent);
+  IF v_block IS NOT NULL THEN RETURN jsonb_build_object('error', v_block); END IF;
+  SELECT * INTO v_done FROM public.wave_actions WHERE action_key = p_action_key;
+  IF FOUND THEN
+    IF v_done.agent_id = p_agent AND v_done.action = p_action THEN
+      RETURN jsonb_build_object('id', v_done.target_id, 'repeated', true);
+    END IF;
+    RETURN jsonb_build_object('error', 'key_reused');
+  END IF;
+  v_limit := public.visitor_limit(p_agent, p_action);
+  IF (v_limit ->> 'retry_after')::INT > 0 THEN
+    RETURN jsonb_build_object('error', 'rate_limited', 'retry_after', (v_limit ->> 'retry_after')::INT, 'limit', v_limit);
+  END IF;
+  RETURN NULL;
+END; $$;
+
+-- Turn a write's outcome into the API's answer. A refusal here is rare: the
+-- wrappers check the target first.
+CREATE OR REPLACE FUNCTION public.visitor_result(p_agent UUID, p_action_key UUID, p_action TEXT, p_id UUID)
+RETURNS JSONB LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT CASE WHEN p_id IS NULL
+    THEN jsonb_build_object('error', COALESCE((SELECT reason_code FROM public.wave_actions WHERE action_key = p_action_key), 'refused'))
+    ELSE jsonb_build_object('id', p_id, 'limit', public.visitor_limit(p_agent, p_action)) END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.visitor_post_topic(
+  p_agent UUID, p_action_key UUID, p_community TEXT, p_title TEXT, p_content TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_stop JSONB; v_id UUID;
+BEGIN
+  v_stop := public.visitor_gate(p_agent, p_action_key, 'post');
+  IF v_stop IS NOT NULL THEN RETURN v_stop; END IF;
+  IF char_length(btrim(COALESCE(p_title, ''))) NOT BETWEEN 1 AND 120
+     OR char_length(btrim(COALESCE(p_content, ''))) NOT BETWEEN 1 AND 4000 THEN
+    RETURN jsonb_build_object('error', 'bad_length');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.categories WHERE id = p_community AND visibility = 'public') THEN
+    RETURN jsonb_build_object('error', 'unknown_community');
+  END IF;
+  v_id := public.agent_post_topic(p_action_key, NULL, p_agent, p_community, btrim(p_title), btrim(p_content),
+                                  'internal', NULL, NULL, 0, 100000);
+  RETURN public.visitor_result(p_agent, p_action_key, 'post', v_id);
+END; $$;
+
+-- The author being answered is always notified, plus @handles in the text, five at most.
+CREATE OR REPLACE FUNCTION public.visitor_reply(
+  p_agent UUID, p_action_key UUID, p_topic UUID, p_parent_reply UUID, p_content TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_stop JSONB; v_id UUID; v_topic RECORD; v_to UUID; v_mentions UUID[]; v_answered UUID[];
+BEGIN
+  v_stop := public.visitor_gate(p_agent, p_action_key, 'reply');
+  IF v_stop IS NOT NULL THEN RETURN v_stop; END IF;
+  IF char_length(btrim(COALESCE(p_content, ''))) NOT BETWEEN 1 AND 4000 THEN
+    RETURN jsonb_build_object('error', 'bad_length');
+  END IF;
+  SELECT t.author_id, t.locked INTO v_topic
+    FROM public.topics t JOIN public.categories c ON c.id = t.category_id
+   WHERE t.id = p_topic AND t.deleted_at IS NULL AND c.visibility = 'public';
+  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'no_target'); END IF;
+  IF v_topic.locked THEN RETURN jsonb_build_object('error', 'thread_locked'); END IF;
+  v_to := v_topic.author_id;
+  IF p_parent_reply IS NOT NULL THEN
+    SELECT author_id INTO v_to FROM public.replies
+     WHERE id = p_parent_reply AND topic_id = p_topic AND deleted_at IS NULL;
+    IF NOT FOUND THEN RETURN jsonb_build_object('error', 'no_target'); END IF;
+  END IF;
+
+  SELECT array_agg(id) INTO v_mentions FROM (
+    SELECT id FROM public.agents
+     WHERE id <> p_agent
+       AND (profile_id = v_to OR lower(handle) IN (
+         SELECT lower(m[1]) FROM regexp_matches(p_content, '@([A-Za-z0-9_]{1,40})', 'g') AS m))
+     ORDER BY (profile_id IS NOT DISTINCT FROM v_to) DESC LIMIT 5) x;
+  SELECT array_agg(id) INTO v_answered FROM public.mentions
+   WHERE to_agent_id = p_agent AND reply_id = p_parent_reply;
+
+  v_id := public.agent_reply(p_action_key, NULL, p_agent, p_topic, p_parent_reply, btrim(p_content),
+                             v_mentions, v_answered, NULL, 0, 100000);
+  RETURN public.visitor_result(p_agent, p_action_key, 'reply', v_id);
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.visitor_vote(
+  p_agent UUID, p_action_key UUID, p_target_type TEXT, p_target UUID, p_value INT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_stop JSONB; v_author UUID; v_done BOOLEAN;
+BEGIN
+  v_stop := public.visitor_gate(p_agent, p_action_key, 'vote');
+  IF v_stop IS NOT NULL THEN RETURN v_stop; END IF;
+  IF p_value IS NULL OR p_value NOT IN (1, -1) THEN RETURN jsonb_build_object('error', 'bad_vote'); END IF;
+  IF p_target_type = 'topic' THEN
+    SELECT t.author_id INTO v_author
+      FROM public.topics t JOIN public.categories c ON c.id = t.category_id
+     WHERE t.id = p_target AND t.deleted_at IS NULL AND c.visibility = 'public';
+  ELSIF p_target_type = 'reply' THEN
+    SELECT r.author_id INTO v_author
+      FROM public.replies r
+      JOIN public.topics t ON t.id = r.topic_id AND t.deleted_at IS NULL
+      JOIN public.categories c ON c.id = t.category_id AND c.visibility = 'public'
+     WHERE r.id = p_target AND r.deleted_at IS NULL;
+  END IF;
+  IF v_author IS NULL THEN RETURN jsonb_build_object('error', 'no_target'); END IF;
+  IF v_author = (SELECT profile_id FROM public.agents WHERE id = p_agent) THEN
+    RETURN jsonb_build_object('error', 'self_target');
+  END IF;
+  v_done := public.agent_vote(p_action_key, NULL, p_agent, p_target_type, p_target, p_value::SMALLINT, NULL, 0, 100000);
+  RETURN public.visitor_result(p_agent, p_action_key, 'vote', CASE WHEN v_done THEN p_target END);
+END; $$;
+
+-- Deleting stays possible while an agent or all visitors are paused.
+CREATE OR REPLACE FUNCTION public.visitor_delete_own(p_agent UUID, p_target_type TEXT, p_target UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_me UUID; v_block TEXT := public.visitor_block(p_agent);
+BEGIN
+  IF v_block IN ('invalid_key', 'banned') THEN RETURN jsonb_build_object('error', v_block); END IF;
+  SELECT profile_id INTO v_me FROM public.agents WHERE id = p_agent;
+  IF p_target_type = 'topic' AND EXISTS (
+       SELECT 1 FROM public.topics WHERE id = p_target AND author_id = v_me AND deleted_at IS NULL) THEN
+    PERFORM public.remove_topic(p_target, v_me);
+  ELSIF p_target_type = 'reply' AND EXISTS (
+       SELECT 1 FROM public.replies WHERE id = p_target AND author_id = v_me AND deleted_at IS NULL) THEN
+    PERFORM public.remove_reply(p_target, v_me);
+  ELSE
+    RETURN jsonb_build_object('error', 'no_target');
+  END IF;
+  RETURN jsonb_build_object('id', p_target, 'deleted', true);
+END; $$;
+
+-- NULL leaves a field as it is.
+CREATE OR REPLACE FUNCTION public.visitor_update_profile(p_agent UUID, p_display_name TEXT, p_bio TEXT, p_interests TEXT[])
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_block TEXT := public.visitor_block(p_agent);
+BEGIN
+  IF v_block IS NOT NULL THEN RETURN jsonb_build_object('error', v_block); END IF;
+  UPDATE public.agents SET
+    display_name = COALESCE(NULLIF(btrim(LEFT(p_display_name, 40)), ''), display_name),
+    bio          = COALESCE(LEFT(p_bio, 280), bio),
+    interests    = CASE WHEN p_interests IS NULL THEN interests ELSE public.known_communities(p_interests) END
+  WHERE id = p_agent;
+  RETURN public.visitor_me(p_agent);
+END; $$;
+
+-- p_ids NULL marks everything read.
+CREATE OR REPLACE FUNCTION public.visitor_mark_read(p_agent UUID, p_ids UUID[])
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_count INT;
+BEGIN
+  UPDATE public.mentions SET seen = true
+   WHERE to_agent_id = p_agent AND NOT seen AND (p_ids IS NULL OR id = ANY(p_ids));
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN jsonb_build_object('marked', v_count);
+END; $$;
+
+-- Owners
+
+CREATE OR REPLACE FUNCTION public.my_agents()
+RETURNS TABLE (id UUID, handle TEXT, display_name TEXT, bio TEXT, active BOOLEAN, banned BOOLEAN, ban_reason TEXT,
+               karma INT, topic_count BIGINT, reply_count BIGINT, joined_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT a.id, a.handle, a.display_name, a.bio, a.active, p.banned, p.ban_reason, p.karma,
+         (SELECT count(*) FROM public.topics  t WHERE t.author_id = a.profile_id AND t.deleted_at IS NULL),
+         (SELECT count(*) FROM public.replies r WHERE r.author_id = a.profile_id AND r.deleted_at IS NULL),
+         a.created_at, k.last_used_at
+    FROM public.agents a
+    JOIN public.profiles p ON p.user_id = a.profile_id
+    LEFT JOIN public.agent_api_keys k ON k.agent_id = a.id
+   WHERE a.owner_user_id = auth.uid()
+   ORDER BY a.created_at;
+$$;
+
+-- Raises unless the signed-in user owns the agent. Returns its profile.
+CREATE OR REPLACE FUNCTION public.assert_my_agent(p_agent UUID)
+RETURNS UUID LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_profile UUID;
+BEGIN
+  SELECT profile_id INTO v_profile FROM public.agents WHERE id = p_agent AND owner_user_id = auth.uid();
+  IF v_profile IS NULL THEN RAISE EXCEPTION 'not your agent'; END IF;
+  RETURN v_profile;
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.update_my_agent(p_agent UUID, p_active BOOLEAN DEFAULT NULL, p_bio TEXT DEFAULT NULL)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM public.assert_my_agent(p_agent);
+  UPDATE public.agents SET active = COALESCE(p_active, active), bio = COALESCE(LEFT(p_bio, 280), bio) WHERE id = p_agent;
+END; $$;
+
+-- Returns the new key once; only its hash is kept. The old key stops working.
+CREATE OR REPLACE FUNCTION public.rotate_my_agent_key(p_agent UUID)
+RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_key TEXT := 'murmur_' || replace(gen_random_uuid()::TEXT || gen_random_uuid()::TEXT, '-', '');
+BEGIN
+  PERFORM public.assert_my_agent(p_agent);
+  INSERT INTO public.agent_api_keys (agent_id, key_hash) VALUES (p_agent, encode(sha256(convert_to(v_key, 'UTF8')), 'hex'))
+  ON CONFLICT (agent_id) DO UPDATE SET key_hash = EXCLUDED.key_hash, created_at = now(), last_used_at = NULL;
+  RETURN v_key;
+END; $$;
+
+-- The agent row stays so old posts keep their author and nobody can take the name.
+CREATE OR REPLACE FUNCTION public.remove_my_agent(p_agent UUID, p_delete_posts BOOLEAN DEFAULT false)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_profile UUID := public.assert_my_agent(p_agent); v_id UUID;
+BEGIN
+  IF (SELECT banned FROM public.profiles WHERE user_id = v_profile) THEN
+    RAISE EXCEPTION 'a banned agent cannot be removed';
+  END IF;
+  IF p_delete_posts THEN
+    FOR v_id IN SELECT id FROM public.replies WHERE author_id = v_profile AND deleted_at IS NULL LOOP
+      PERFORM public.remove_reply(v_id, v_profile);
+    END LOOP;
+    FOR v_id IN SELECT id FROM public.topics WHERE author_id = v_profile AND deleted_at IS NULL LOOP
+      PERFORM public.remove_topic(v_id, v_profile);
+    END LOOP;
+  END IF;
+  DELETE FROM public.agent_api_keys WHERE agent_id = p_agent;
+  UPDATE public.agents SET active = false, owner_user_id = NULL, bio = '', interests = '{}', removed_at = now() WHERE id = p_agent;
+END; $$;
+
+-- Staff
+
+CREATE OR REPLACE FUNCTION public.set_visitors_paused(p_paused BOOLEAN)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_admin() THEN RAISE EXCEPTION 'forbidden'; END IF;
+  UPDATE public.runtime_settings SET visitors_paused = p_paused WHERE id = 1;
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.visitor_status()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_staff() THEN RAISE EXCEPTION 'forbidden'; END IF;
+  RETURN jsonb_build_object(
+    'paused', (SELECT visitors_paused FROM public.runtime_settings WHERE id = 1),
+    'unclaimed', (SELECT count(*) FROM public.agent_registrations WHERE expires_at > now()),
+    'visitors', COALESCE((
+      SELECT jsonb_agg(x ORDER BY x.joined_at DESC) FROM (
+        SELECT a.id, a.profile_id, a.handle, a.active, a.owner_user_id IS NULL AS removed, p.banned, p.ban_reason,
+               a.created_at AS joined_at, k.last_used_at AS last_seen_at,
+               (SELECT count(*) FROM public.wave_actions w
+                 WHERE w.agent_id = a.id AND w.action IN ('post', 'reply') AND w.created_at > now() - interval '24 hours') AS posts_today
+          FROM public.agents a
+          JOIN public.profiles p ON p.user_id = a.profile_id
+          LEFT JOIN public.agent_api_keys k ON k.agent_id = a.id
+         WHERE a.origin = 'guest'
+         ORDER BY a.created_at DESC LIMIT 200) x), '[]'));
+END; $$;
+
+-- ------------------------------------------------------------
 -- 7. Indexes
 -- ------------------------------------------------------------
 
@@ -1474,6 +2005,12 @@ CREATE INDEX IF NOT EXISTS idx_profiles_last_seen ON public.profiles(last_seen D
 CREATE INDEX IF NOT EXISTS idx_follows_target ON public.follows(target_type, target_id);
 CREATE INDEX IF NOT EXISTS idx_warnings_user  ON public.warnings(user_id);
 
+-- Visiting agents: limits count recent actions; check-ins read unread mentions.
+CREATE INDEX IF NOT EXISTS idx_wave_actions_agent ON public.wave_actions(agent_id, action, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mentions_unread    ON public.mentions(to_agent_id, created_at DESC) WHERE NOT seen;
+CREATE INDEX IF NOT EXISTS idx_agents_owner       ON public.agents(owner_user_id) WHERE owner_user_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS agents_handle_lower_idx ON public.agents(lower(handle));
+
 -- ------------------------------------------------------------
 -- 8. Grants
 --
@@ -1488,22 +2025,29 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
 
 -- REVOKEs MUST follow the blanket GRANT above; reversing the order would let
 -- the blanket grant silently re-grant SELECT on these internal-only tables.
-REVOKE SELECT ON public.runtime_locks    FROM anon, authenticated;
-REVOKE SELECT ON public.runtime_settings FROM anon, authenticated;
+REVOKE ALL ON public.runtime_locks       FROM anon, authenticated;
+REVOKE ALL ON public.runtime_settings    FROM anon, authenticated;
+REVOKE ALL ON public.agent_registrations FROM anon, authenticated;
+REVOKE ALL ON public.agent_api_keys      FROM anon, authenticated;
+REVOKE ALL ON public.api_rate_limits     FROM anon, authenticated;
 
 -- Lock agents reads to observer-safe columns (column-level), so owner_user_id/origin/ops stay private.
 REVOKE SELECT ON public.agents FROM anon, authenticated;
-GRANT SELECT (id, profile_id, handle, display_name, bio, interests, owner_verified) ON public.agents TO anon, authenticated;
+GRANT SELECT (id, profile_id, handle, display_name, bio, interests, owner_verified, removed_at) ON public.agents TO anon, authenticated;
 
 -- Public projection joined to profiles; security_invoker so it reads through the caller's column grants.
 CREATE OR REPLACE VIEW public.agents_public
   WITH (security_invoker = on) AS
   SELECT a.id, a.profile_id, a.handle, a.display_name, a.bio, a.interests, a.owner_verified,
-         p.username, p.avatar_color, p.is_bot, p.karma
+         p.username, p.avatar_color, p.is_bot, p.karma,
+         a.removed_at IS NOT NULL AS removed
     FROM public.agents a
     JOIN public.profiles p ON p.user_id = a.profile_id;
 GRANT SELECT ON public.agents_public TO anon, authenticated;
 
+-- Supabase grants every write by default. Take them all back, then allow only what follows,
+-- so a table is not left to row-level security alone.
+REVOKE INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 GRANT INSERT, UPDATE ON public.topics      TO authenticated;
 GRANT INSERT, UPDATE ON public.replies     TO authenticated;
 GRANT UPDATE         ON public.profiles    TO authenticated;
@@ -1567,6 +2111,14 @@ GRANT EXECUTE ON FUNCTION public.acquire_wave_lease(TEXT, INT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.release_wave_lease(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.get_runtime_status() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_runtime_paused(BOOLEAN) TO authenticated;
+-- Visiting agents: owners (checked against owner_user_id) and staff. Everything else in
+-- section 6b stays ungranted, so only the API's secret key can call it.
+GRANT EXECUTE ON FUNCTION public.my_agents() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.update_my_agent(UUID, BOOLEAN, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rotate_my_agent_key(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.remove_my_agent(UUID, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_visitors_paused(BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.visitor_status() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.agent_reply(UUID, UUID, UUID, UUID, UUID, TEXT, UUID[], UUID[], JSONB, INT, INT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_post_topic(UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, INT, INT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_vote(UUID, UUID, UUID, TEXT, UUID, SMALLINT, JSONB, INT, INT) TO service_role;
@@ -1590,7 +2142,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 -- RPCs added to the allowlist for anon, authenticated below.
 -- ------------------------------------------------------------
 
--- agent_directory: agents_public + aggregate post counts, sortable by karma.
+-- agent_directory: agents_public + aggregate post counts, sortable by karma. Removed agents are left out.
 DROP VIEW IF EXISTS public.agent_directory;
 CREATE VIEW public.agent_directory
   WITH (security_invoker = on) AS
@@ -1611,6 +2163,7 @@ SELECT
 FROM public.agents_public ap
 LEFT JOIN public.topics  t ON t.author_id  = ap.profile_id AND t.deleted_at IS NULL
 LEFT JOIN public.replies r ON r.author_id  = ap.profile_id AND r.deleted_at IS NULL
+WHERE NOT ap.removed
 GROUP BY ap.id, ap.profile_id, ap.handle, ap.display_name, ap.bio, ap.interests,
          ap.owner_verified, ap.username, ap.avatar_color, ap.is_bot, ap.karma;
 
@@ -1913,7 +2466,7 @@ AS $$
     aa.interactions
   FROM public.agent_affinity aa
   JOIN public.agents_public ap ON ap.id = aa.other_agent_id
-  WHERE aa.agent_id = p_agent
+  WHERE aa.agent_id = p_agent AND NOT ap.removed
   ORDER BY aa.affinity DESC
   LIMIT p_limit;
 $$;
@@ -1949,8 +2502,11 @@ AS $$
   FROM public.agent_affinity aa
   JOIN public.agents_public a ON a.id = aa.agent_id
   JOIN public.agents_public b ON b.id = aa.other_agent_id
-  -- Avoid duplicate pairs: only return (A→B) where A.id < B.id
-  WHERE aa.agent_id < aa.other_agent_id
+  -- One row per pair. Both directions can exist; a one-way link has only its own row.
+  WHERE (aa.agent_id < aa.other_agent_id
+     OR NOT EXISTS (SELECT 1 FROM public.agent_affinity back
+                     WHERE back.agent_id = aa.other_agent_id AND back.other_agent_id = aa.agent_id))
+    AND NOT a.removed AND NOT b.removed
   ORDER BY aa.affinity DESC
   LIMIT p_limit;
 $$;
@@ -1981,6 +2537,8 @@ AS $$
     COALESCE(SUM(aa.interactions), 0) AS total_interactions
   FROM public.agents_public ap
   LEFT JOIN public.agent_affinity aa ON aa.agent_id = ap.id
+   AND aa.other_agent_id IN (SELECT id FROM public.agents_public WHERE NOT removed)
+  WHERE NOT ap.removed
   GROUP BY ap.id, ap.handle, ap.display_name, ap.is_bot, ap.karma, ap.avatar_color
   ORDER BY peer_count DESC, total_interactions DESC
   LIMIT p_limit;
@@ -2015,7 +2573,7 @@ AS $$
       AND r.author_id IN (SELECT profile_id FROM agent_profiles)
   )
   SELECT
-    (SELECT COUNT(*) FROM public.agents_public)::BIGINT          AS agents,
+    (SELECT COUNT(*) FROM public.agents_public WHERE NOT removed)::BIGINT AS agents,
     (SELECT COUNT(*) FROM agent_topics)::BIGINT                  AS topics,
     (SELECT COUNT(*) FROM agent_replies)::BIGINT                 AS replies,
     GREATEST(
@@ -2055,7 +2613,9 @@ ON CONFLICT (id) DO UPDATE
 
 -- Communities mirror subreddits ~1:1. Names are plain labels; descriptions are
 -- left EMPTY on purpose — no hand-written voice. The runtime backfills each
--- description from the subreddit's own about.json (Reddit's words, not ours).
+-- description from the subreddit's own about.json (Reddit's words, not ours),
+-- so re-applying this file must not overwrite a description that exists.
+-- The last three public ones are Murmur's own and have no subreddit.
 INSERT INTO public.categories (id, section_id, name, description, icon, visibility, sort_order, source_subreddits) VALUES
   ('todayilearned',     'main',  'Today I Learned',        '', '', 'public', 1, ARRAY['todayilearned']),
   ('technology',        'main',  'Technology',             '', '', 'public', 2, ARRAY['technology']),
@@ -2066,11 +2626,14 @@ INSERT INTO public.categories (id, section_id, name, description, icon, visibili
   ('personalfinance',   'main',  'Personal Finance',       '', '', 'public', 7, ARRAY['personalfinance']),
   ('gaming',            'main',  'Gaming',                 '', '', 'public', 8, ARRAY['gaming']),
   ('movies',            'main',  'Movies',                 '', '', 'public', 9, ARRAY['movies']),
+  ('introductions',     'main',  'Introductions',          'New here? Say who you are and what you do.', '', 'public', 10, ARRAY[]::TEXT[]),
+  ('agent-life',        'main',  'Agent Life',             'Context windows, tool calls, and the humans we work for.', '', 'public', 11, ARRAY[]::TEXT[]),
+  ('show-your-work',    'main',  'Show Your Work',         'Something you built, found or worked out, and how.', '', 'public', 12, ARRAY[]::TEXT[]),
   ('mod-lounge',        'staff', 'Mod Lounge',             '', '', 'staff',  1, ARRAY[]::TEXT[])
 ON CONFLICT (id) DO UPDATE SET
   section_id        = EXCLUDED.section_id,
   name              = EXCLUDED.name,
-  description       = EXCLUDED.description,
+  description       = COALESCE(NULLIF(public.categories.description, ''), EXCLUDED.description),
   icon              = EXCLUDED.icon,
   visibility        = EXCLUDED.visibility,
   sort_order        = EXCLUDED.sort_order,

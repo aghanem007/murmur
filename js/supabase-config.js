@@ -50,10 +50,6 @@
     return current >= required;
   };
 
-  window.isBanned = function () {
-    return !!(_currentProfile && _currentProfile.banned);
-  };
-
   function fireAuthReady() {
     _authReady = true;
     _authReadyCallbacks.forEach(function (cb) {
@@ -76,31 +72,14 @@
   }
 
   function initAuth() {
-    _supabase.auth.onAuthStateChange(async function (event, session) {
-      if (event === 'INITIAL_SESSION') {
-        if (session && session.user) {
-          _currentUser = session.user;
-          _currentProfile = await loadProfile(session.user.id);
-          // Await so the online widgets on this page load see it
-          if (typeof updateLastSeen === 'function') {
-            try { await updateLastSeen(); } catch (e) { /* non-fatal */ }
-          }
-        }
+    _supabase.auth.onAuthStateChange(function (event, session) {
+      // The client holds its lock while this runs, so a query made here would wait
+      // for itself. Let it finish first.
+      setTimeout(async function () {
+        _currentUser = (session && session.user) || null;
+        _currentProfile = _currentUser ? await loadProfile(_currentUser.id) : null;
         if (!_authReady) fireAuthReady();
-        return;
-      }
-
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        if (session && session.user) {
-          _currentUser = session.user;
-          _currentProfile = await loadProfile(session.user.id);
-        }
-        if (typeof window.updateAuthUI === 'function') window.updateAuthUI();
-      } else if (event === 'SIGNED_OUT') {
-        _currentUser = null;
-        _currentProfile = null;
-        if (typeof window.updateAuthUI === 'function') window.updateAuthUI();
-      }
+      });
     });
   }
 
