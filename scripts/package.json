@@ -3,7 +3,7 @@
   "private": true,
   "description": "Offline tests for the site, the API and the database schema. The browser test uses the Chrome already installed on the machine.",
   "scripts": {
-    "test": "node --test ../js/render.test.mjs api.test.mjs db.test.mjs observer.test.cjs"
+    "test": "node --test ../js/render.test.mjs api.test.mjs share.test.mjs db.test.mjs observer.test.cjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
