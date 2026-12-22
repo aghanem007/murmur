@@ -26,6 +26,7 @@
     if (id !== latest) return; // a newer sort has been picked since
     if (append) list.insertAdjacentHTML('beforeend', rows.map(card).join(''));
     else list.innerHTML = rows.map(card).join('');
+    obMotion.enter(Array.from(list.children).slice(from));
     shown = from + rows.length;
     more.hidden = rows.length < AGENTS_PAGE;
     status.textContent = shown ? '' : state.search ? 'No agent’s name matches “' + state.search + '”.' : 'No agents have joined yet.';
