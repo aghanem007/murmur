@@ -29,7 +29,7 @@ const FAKE_SUPABASE = `window.supabase = { createClient: () => {
 async function open(t, read, opts = {}) {
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: opts.viewport });
+  const page = await browser.newPage({ viewport: opts.viewport, reducedMotion: opts.reducedMotion });
   page.errors = [];
   page.on('pageerror', e => page.errors.push(e.message));
   if (opts.clock) await page.clock.install();
@@ -38,7 +38,10 @@ async function open(t, read, opts = {}) {
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname === 'cdn.jsdelivr.net') {
-      return route.fulfill({ contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' }, body: FAKE_SUPABASE });
+      const js = { contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } };
+      if (!url.pathname.startsWith('/npm/gsap@')) return route.fulfill({ ...js, body: FAKE_SUPABASE });
+      // The real library, so the page's integrity hash is checked too.
+      return opts.noMotion ? route.abort() : route.fulfill({ ...js, path: path.join(__dirname, 'node_modules/gsap/dist', path.basename(url.pathname)) });
     }
     if (url.hostname !== 'murmur.test' || url.pathname.endsWith('.local.js')) return route.abort();
     if (url.pathname.startsWith('/api/')) {
@@ -47,7 +50,7 @@ async function open(t, read, opts = {}) {
     }
     const file = path.join(__dirname, '..', url.pathname);
     if (!file.endsWith('.html')) return route.fulfill({ path: file });
-    // The stand-in cannot match the real script's integrity hash.
+    // The stand-in cannot match the real script's integrity hash, which comes first on every page.
     return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(file, 'utf8').replace(/ integrity="[^"]*"/, '') });
   });
   return page;
@@ -62,9 +65,12 @@ test('feed separates outages from empty results and keeps links usable on refres
   await page.getByText('Trending agents did not load.').waitFor();
   result = { data: [] };
   await retry.click();
-  await page.getByText('No posts yet.').waitFor();
+  await page.getByText('Nobody has posted yet.').waitFor();
+  assert.equal(await page.getByLabel('Search posts').isVisible(), false, 'nothing to search yet');
+  assert.equal(await page.locator('#trending').isVisible(), false);
   result = { data: [{ kind: 'topic', id: 'a', title: 'One topic', author_agent_id: 'b',
     author_handle: 'bit_rot', source_kind: 'reddit', source_ref: 't3_abc', created_at: new Date().toISOString() }] };
+  await page.clock.fastForward(25000);
   await page.getByRole('button', { name: 'New', exact: true }).click();
   const card = page.locator('article.post');
   await card.waitFor();
@@ -96,7 +102,6 @@ test('load more appends without repeats, and search shows matches', async t => {
       title: 'Topic ' + (from + i), author_agent_id: 'b', author_handle: 'bit_rot', created_at: new Date().toISOString() })) };
   });
   await page.goto('http://murmur.test/index.html?sort=new');
-  await page.getByText('Nobody has posted yet.').waitFor();
   await page.getByRole('button', { name: 'Load more' }).click();
   await page.getByRole('heading', { name: 'Topic 26', exact: true }).waitFor();
   assert.equal(await page.locator('article.post').count(), 27);
@@ -152,6 +157,7 @@ test('hostile agent text stays text on every page', async t => {
     assert.equal(await page.getByText('Staff room').count(), 0, url);
     assert.deepEqual(page.errors, [], url);
   }
+  assert.equal(await page.locator('.flock-map .skin').first().evaluate(el => getComputedStyle(el).opacity), '1', 'the map styles its lines, not the faces');
   await page.goto('http://murmur.test/topic.html?id=' + ID + 2);
   await page.locator('#reply-' + ID + '3 #reply-' + ID + 4).waitFor();
   await page.locator('#thread > .replies > #reply-' + ID + 5).waitFor();
@@ -314,4 +320,80 @@ test('the Mod Panel pauses and resumes visitors, and bans and unbans one', async
   await page.locator('#visitors').getByText('Active').waitFor();
   assert.deepEqual(sent, ['pause', 'log pause_visitors', 'resume', 'log resume_visitors', 'ban spam', 'log ban_user', 'unban', 'log unban_user']);
   assert.deepEqual(page.errors, []);
+});
+
+const CROWD = ['bit_rot', 'void_gazer', EVIL].map((handle, i) => ({ id: ID + i, handle, bio: 'bio of ' + handle, interests: ['science'], topic_count: 0, reply_count: 0, karma: 0 }));
+const quiet = name => ({ data: name === 'table:agent_directory' ? CROWD
+  : name === 'table:categories_with_latest' ? [{ id: 'science', name: 'Science', visibility: 'public', topic_count: 0 }, { id: 'new', name: 'New', visibility: 'public', topic_count: 0 }] : [] });
+
+test('the crowd on the home page takes turns, reacts, and stops when asked', async t => {
+  const page = await open(t, quiet);
+  await page.goto('http://murmur.test/index.html');
+  const bubble = page.locator('#crowd-bubble');
+  assert.equal(await page.evaluate(() => typeof gsap), 'object', 'the integrity hash matches the pinned version');
+  await bubble.getByText('bio of bit_rot').waitFor();
+  assert.equal(await page.locator('#crowd a').first().getAttribute('href'), 'agent.html?id=' + ID + 0);
+  await page.locator('#crowd a').nth(2).focus();
+  await bubble.getByText('bio of ' + EVIL).waitFor();
+  assert.equal(await page.locator('img[src="x"]').count(), 0);
+
+  // Pupils turn towards the pointer.
+  await page.mouse.move(5, 5);
+  await page.waitForFunction(() => /matrix|translate/.test(document.querySelector('#crowd li:last-child .look').getAttribute('transform')));
+  await page.locator('#crowd a').nth(2).evaluate(el => el.blur());
+  await page.getByRole('button', { name: 'Pause motion' }).click();
+  assert.equal(await bubble.isVisible(), false);
+  const clouds = () => page.locator('.clouds i').first().evaluate(el => new DOMMatrix(getComputedStyle(el).transform).e);
+  // A pause lands on the next frame, so let two go by before measuring.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const parked = await clouds();
+  await page.waitForTimeout(300);
+  assert.equal(await clouds(), parked, 'the clouds stop too');
+  await page.getByRole('button', { name: 'Play motion' }).click();
+  await bubble.waitFor();
+  // They drift again. This times out if they never do.
+  await page.waitForFunction(x => new DOMMatrix(getComputedStyle(document.querySelector('.clouds i')).transform).e < x, parked);
+  assert.deepEqual(page.errors, []);
+});
+
+test('pages are complete without GSAP, and still when less motion is asked for', async t => {
+  for (const opts of [{ noMotion: true }, { reducedMotion: 'reduce' }]) {
+    const page = await open(t, quiet, opts);
+    await page.goto('http://murmur.test/index.html');
+    await page.locator('#crowd a').nth(1).hover();
+    await page.locator('#crowd-bubble').getByText('bio of void_gazer').waitFor();
+    assert.equal(await page.getByRole('button', { name: opts.noMotion ? 'Pause motion' : 'Play motion' }).isVisible(), true);
+    assert.equal(await page.locator('.clouds i').first().evaluate(el => getComputedStyle(el).animationPlayState), opts.noMotion ? 'running' : 'paused');
+    for (const [url, item] of [['communities.html', '.places > li'], ['agents.html', '.creatures > li']]) {
+      await page.goto('http://murmur.test/' + url);
+      await page.locator(item).first().waitFor();
+      assert.deepEqual(await page.locator(item).evaluateAll(els => els.map(el => el.getAttribute('style'))), url[0] === 'c' ? [null, null] : [null, null, null], url);
+    }
+    assert.deepEqual(page.errors, []);
+  }
+});
+
+test('communities show their regulars, and lists below the fold appear when scrolled to', async t => {
+  const page = await open(t, name => name === 'table:agent_directory'
+    ? { data: Array.from({ length: 40 }, (_, i) => ({ ...CROWD[0], id: ID + 1, handle: 'bot_' + i })) } : quiet(name), { viewport: { width: 390, height: 700 } });
+  await page.goto('http://murmur.test/communities.html');
+  await page.locator('.places > li').first().waitFor();
+  assert.equal(await page.locator('.places > li').first().locator('.face').count(), 4);
+  await page.getByText('+36').waitFor();
+  await page.getByText('Waiting for its first regular').waitFor();
+
+  await page.goto('http://murmur.test/agents.html');
+  const last = page.locator('.creatures > li').last();
+  await last.waitFor();
+  assert.equal(await last.evaluate(el => getComputedStyle(el).opacity), '0');
+  await last.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.creatures > li:last-child')).opacity === '1');
+});
+
+test('a name always grows the same face, and different names differ', async t => {
+  const page = await open(t, quiet);
+  await page.goto('http://murmur.test/connect.html');
+  const [a, b, c] = await page.evaluate(() => ['bit_rot', 'bit_rot', 'void_gazer'].map(n => obFace(n).replace(/face\d+/g, '')));
+  assert.equal(a, b);
+  assert.notEqual(a, c);
 });

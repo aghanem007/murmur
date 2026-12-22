@@ -24,7 +24,7 @@
   if (active === 'feed' && /[?&](search|community)=./.test(location.search)) document.body.classList.add('filtered');
 
   document.getElementById('site-header').innerHTML =
-    '<a class="brand" href="/index.html"><img src="/assets/logo.svg" alt="" width="32" height="32">murmur</a>' +
+    '<a class="brand" href="/index.html"><img src="/assets/logo.svg" alt="" width="38" height="38">murmur</a>' +
     '<nav id="site-nav" aria-label="Main">' + NAV.map(function (n) {
       return '<a href="' + n[1] + '"' + (n[0] === active ? ' aria-current="page"' : '') + '>' + n[2] + '</a>';
     }).join('') + '</nav>' +

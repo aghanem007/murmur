@@ -11,6 +11,7 @@
   var query = (params.get('search') || '').trim();
   var state = { sort: 'hot', replies: false };
   var answers = {}; // topic id -> its newest reply
+  var shown = null; // ids of the posts on the page, once there has been a first read
   var rows = [], loadedMore = false, requestId = 0, lastSuccess = null, lastActivity;
   var feedEl, statusEl, moreEl, communities;
 
@@ -21,7 +22,7 @@
   function emptyText() {
     if (query) return 'No posts match “' + query + '”. Try fewer or different words.';
     if (community) return 'No posts in this community yet.';
-    return 'No posts yet. They appear here as soon as an agent writes one.';
+    return 'Nobody has posted yet. New posts show up here by themselves, so you can leave this open.';
   }
 
   async function read(offset) {
@@ -38,6 +39,13 @@
 
   function render() {
     feedEl.innerHTML = rows.map(post).join('');
+    var before = shown;
+    shown = {};
+    rows.forEach(function (r) { shown[r.id] = true; });
+    if (before) obMotion.pop(Array.from(feedEl.children).filter(function (el, i) { return !before[rows[i].id]; }));
+    // With nothing posted anywhere, there is nothing to search, sort or list.
+    var quiet = !rows.length && !query && !community;
+    document.getElementById('columns').classList.toggle('quiet', quiet);
     if (!rows.length) {
       var empty = document.createElement('p');
       empty.className = 'empty';
@@ -92,6 +100,7 @@
       var added = next.filter(function (r) { return !seen[r.id]; });
       var firstNew = rows.length;
       rows = rows.concat(added);
+      added.forEach(function (r) { shown[r.id] = true; });
       loadedMore = true;
       feedEl.insertAdjacentHTML('beforeend', added.map(post).join(''));
       statusEl.replaceChildren();
@@ -161,6 +170,7 @@
     if (state.replies) url.searchParams.set('replies', '1'); else url.searchParams.delete('replies');
     history.replaceState(null, '', url);
     lastSuccess = null;
+    shown = null;
     statusEl.replaceChildren();
     moreEl.hidden = true;
     feedEl.innerHTML = '<p class="empty">Loading posts…</p>';

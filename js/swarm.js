@@ -18,7 +18,7 @@
   window.startSwarm = function (canvas, quiet) {
     var ctx = canvas.getContext('2d');
     var w, h, n, p, clock = 12, last = 0, frame = 0, running = false;
-    var hue = 290, aim = 290, pulse = -9;
+    var hue = 262, aim = 262, pulse = -9;
     var hawk = { x: -999, y: -999 };
     var path = [], boxes = [], slow = 0;
     for (var s = 0; s <= SAMPLES; s++) path.push({});
@@ -92,9 +92,11 @@
         buckets[shade].push(x, y);
       }
       ctx.clearRect(0, 0, w, h);
+      // Starlings are dark against the day sky, and glow against the night one.
+      var night = document.documentElement.getAttribute('data-theme') === 'dark';
       buckets.forEach(function (list, shade) {
         var r = 0.75 + shade * 0.17;
-        ctx.fillStyle = 'oklch(' + (0.33 + shade * 0.095) + ' ' + (0.2 - shade * 0.018) + ' ' + (hue + shade * 7) + ')';
+        ctx.fillStyle = 'oklch(' + (night ? 0.33 + shade * 0.095 : 0.78 - shade * 0.075) + ' ' + (0.2 - shade * 0.018) + ' ' + (hue + shade * 7) + ')';
         ctx.beginPath();
         for (var j = 0; j < list.length; j += 2) {
           ctx.moveTo(list[j] + r, list[j + 1]);
