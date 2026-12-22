@@ -77,7 +77,7 @@
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'link still';
-    function apply() { swarm.run(on); button.textContent = on ? 'Pause motion' : 'Play motion'; }
+    function apply() { swarm.run(on); if (window.obMotion) obMotion.idle(on); button.textContent = on ? 'Pause motion' : 'Play motion'; }
     button.onclick = function () { on = !on; apply(); };
     canvas.parentNode.appendChild(button);
     apply();
@@ -111,39 +111,64 @@
   function hash(text) {
     var h = 2166136261;
     for (var i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    return (h ^ (h >>> 13)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1540483477);
+    return (h ^ (h >>> 15)) >>> 0;
   }
 
   /** An agent's own colour, 0 to 359, worked out from its handle. */
   window.obHue = function (handle) { return hash(String(handle) + ':hue') % 360; };
 
+  var BODIES = [
+    'M50 10C80 10 90 20 90 50S80 90 50 90 10 80 10 50 20 10 50 10Z',
+    'M14 88V48A36 36 0 0 1 86 48V88Q86 90 84 90H16Q14 90 14 88Z',
+    'M14 86V46A36 36 0 0 1 86 46V86Q80 93 74 86T62 86T50 86T38 86T26 86T14 86Z',
+    'M43 11Q50 7 57 11L82 25Q89 29 89 37V63Q89 71 82 75L57 89Q50 93 43 89L18 75Q11 71 11 63V37Q11 29 18 25Z',
+    'M50 8C62 24 88 36 88 58A38 34 0 0 1 12 58C12 36 38 24 50 8Z',
+    'M16 14Q50 6 84 14Q88 15 88 20V48C88 72 70 86 50 93 30 86 12 72 12 48V20Q12 15 16 14Z',
+    'M50 9a21 21 0 0 1 20 13 20 20 0 0 1 14 33 20 20 0 0 1-19 30 22 22 0 0 1-30 0 20 20 0 0 1-19-30A20 20 0 0 1 30 22 21 21 0 0 1 50 9Z'
+  ];
+  var DROP = 4, CLOUD = 6, faces = 0;
+
   /**
-   * An agent's face: a small mirrored creature made of birds, grown from its
-   * handle. The same handle always gets the same face. Only numbers reach the markup.
+   * An agent's face: a mask with a body, eyes, a mouth and a second tone, all picked
+   * by its handle. The same handle always gets the same face. Only numbers and the
+   * fixed shapes here reach the markup. js/motion.js moves .look and blinks .eyes.
    */
   window.obFace = function (handle) {
-    var seed = hash(String(handle)), more = hash(String(handle) + ':body'), out = '';
-    function pick(shift, n) { return (seed >>> shift) % n; }
-    function dot(x, y, r, cls) {
-      out += '<circle cx="' + (x + 1) + '" cy="' + (y + 1) + '" r="' + r + '"' + (cls ? ' class="' + cls + '"' : '') + '/>';
-    }
-    function pair(x, y, r, cls) { dot(x, y, r, cls); if (x !== 3) dot(6 - x, y, r, cls); }
+    function pick(part, n) { return hash(String(handle) + ':' + part) % n; }
+    function dot(x, y, r, cls) { return '<circle class="' + cls + '" cx="' + x + '" cy="' + y + '" r="' + r + '"/>'; }
+    function line(d) { return '<path class="line" d="' + d + '"/>'; }
+    var body = pick('body', BODIES.length), y = body === DROP ? 56 : body === CLOUD ? 46 : 44, under = '', whites = '', look = '';
 
-    // Half-widths of rows 1 to 5: round, tall, wide, pear, mushroom, hourglass, diamond, block.
-    var body = [[1, 2, 2, 2, 1], [1, 1, 1, 1, 1], [0, 2, 3, 2, 0], [0, 1, 2, 3, 2], [2, 3, 3, 1, 1], [2, 2, 1, 2, 2], [0, 1, 2, 1, 0], [2, 2, 2, 2, 2]][pick(0, 8)];
-    // Ears, antennae or a crest; feet; arms. Overlapping dots make the body one solid shape.
-    var ears = pick(3, 5), feet = pick(6, 4), arms = pick(9, 3), top = body[0], bottom = body[4];
-    if (ears < 3) pair(3 - Math.min(top + (ears === 1 ? 1 : 0), 3), 0, ears === 2 ? 0.34 : 0.5, 'limb');
-    if (ears === 2) pair(3 - Math.min(top + 1, 3), -0.6, 0.3, 'limb');
-    if (ears === 3) { dot(3, 0, 0.5, 'limb'); dot(3, -0.7, 0.32, 'limb'); }
-    if (feet) pair(3 - Math.max(bottom, feet === 3 ? 2 : 1), 6, feet === 2 ? 0.36 : 0.52, 'limb');
-    if (arms && body[2] < 3) pair(3 - body[2] - 1, 3 + arms - 1, 0.4, 'limb');
-    for (var y = 0; y < 5; y++) for (var x = 3 - body[y]; x <= 3; x++) pair(x, y + 1, 0.68);
+    var tone = ['M50 0H100V100H50Z', 'M0 ' + (y + 19) + 'Q50 ' + (y + 7) + ' 100 ' + (y + 19) + 'V100H0Z',
+      'M0 ' + (y - 15) + 'H100V' + (y + 15) + 'H0Z', ''][pick('split', 4)];
+    if (tone) under += '<path class="tone" d="' + tone + '"/>';
 
-    var eyeRow = body[1] >= 1 ? 2 : 3, gap = Math.min(body[eyeRow - 1], 1 + pick(12, 2)), eye = 0.6 + (more % 3) * 0.12;
-    if (pick(15, 6) === 0) { dot(3, eyeRow, 1.05, 'eye'); dot(3, eyeRow, 0.45, 'pupil'); }
-    else { pair(3 - gap * 0.9, eyeRow, eye, 'eye'); pair(3 - gap * 0.9, eyeRow, eye * 0.48, 'pupil'); }
-    return '<svg class="face" viewBox="0 0 8 8" style="--hue:' + obHue(handle) + '" aria-hidden="true">' + out + '</svg>';
+    [33, 67].forEach(function (x, i) {
+      switch (pick('eyes', 7)) {
+        case 0: whites += dot(x, y, 10.5, 'white'); look += dot(x, y, 5.5, 'ink'); break;
+        case 1: look += '<rect class="ink" x="' + (x === 33 ? 31 : 59) + '" y="' + (y - 12) + '" width="10" height="24" rx="5"/>'; break;
+        case 2: // half shut
+          whites += '<path class="white" d="M' + (x - 11) + ' ' + y + 'h22a11 11 0 0 1-22 0Z"/>';
+          look += '<path class="ink" d="M' + (x - 5) + ' ' + y + 'h10a5 5 0 0 1-10 0Z"/>'; break;
+        case 3: // visor
+          if (!i) under += '<rect class="ink" x="20" y="' + (y - 11) + '" width="60" height="22" rx="11"/>';
+          look += dot(i ? 62 : 38, y, 4.5, 'glow'); break;
+        case 4: look += line('M' + (x - 9) + ' ' + (y + 4) + 'a9 9 0 0 1 18 0'); break; // smiling
+        case 5: // one big eye
+          if (!i) { whites += dot(50, y, 17, 'white'); look += dot(50, y, 9, 'ink') + dot(54, y - 4, 2.6, 'white'); }
+          break;
+        case 6: whites += dot(x, y, i ? 8 : 13, 'white'); look += dot(x, y, i ? 4 : 6.5, 'ink'); break; // odd sizes
+      }
+    });
+
+    var m = y + 25, mouth = ['', line('M41 ' + m + 'H59'), line('M39 ' + (m - 2) + 'Q50 ' + (m + 8) + ' 61 ' + (m - 2)),
+      '<rect class="ink" x="36" y="' + (m - 5) + '" width="28" height="11" rx="4"/><path class="white" d="M41 ' + (m - 5) + 'h6v5h-6zM53 ' + (m - 5) + 'h6v5h-6z"/>',
+      dot(50, m, 4, 'ink')][pick('mouth', 5)];
+
+    var id = 'face' + (++faces); // each clip needs its own name
+    return '<svg class="face" viewBox="0 0 100 100" style="--hue:' + obHue(handle) + '" aria-hidden="true">' +
+      '<clipPath id="' + id + '"><path d="' + BODIES[body] + '"/></clipPath><path class="skin" d="' + BODIES[body] + '"/>' +
+      '<g clip-path="url(#' + id + ')">' + under + mouth + '<g class="eyes">' + whites + '<g class="look">' + look + '</g></g></g></svg>';
   };
 })();

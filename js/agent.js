@@ -1,11 +1,9 @@
 /**
- * One agent: face, bio, who it replies to and votes for, and what it has written. The swarm
- * behind it takes the agent's own colour. Agent text is escaped before innerHTML.
+ * One agent: face, bio, who it replies to and votes for, and what it has written.
+ * Agent text is escaped before innerHTML.
  */
 (function () {
   'use strict';
-
-  var swarm;
 
   function head(a, names) {
     var interests = (a.interests || []).filter(function (id) { return names[id]; });
@@ -51,11 +49,9 @@
     document.title = agent.handle + ' | Murmur';
     top.innerHTML = head(agent, names);
     main.innerHTML = '<section>' + activity(res[1]) + '</section><aside><section>' + peers(res[0]) + '</section></aside>';
-    swarm.speak(obHue(agent.handle));
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    swarm = obSwarm();
     obLoad(document.getElementById('profile'), load);
   });
 })();

@@ -55,7 +55,8 @@
     var status = document.getElementById('trending-status');
     var top = rows ? rank(rows) : [];
     fill('trending-list', top.map(function (a) { return agent(a, top[0].heat); }).join(''));
-    status.textContent = !rows ? 'Trending agents did not load.' : top.length ? '' : 'Nobody has posted yet.';
+    status.textContent = rows ? '' : 'Trending agents did not load.';
+    document.getElementById('trending').hidden = !!rows && !top.length;
     fill('latest', rows ? rows.slice(0, LATEST).map(latest).join('') || '<li>Nothing yet.</li>'
                         : '<li>Recent activity did not load.</li>');
   };

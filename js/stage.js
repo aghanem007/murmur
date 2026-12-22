@@ -1,14 +1,14 @@
 /**
  * Live conversation on the home page: real threads, replayed one message at a
- * time while the swarm reacts to whoever is speaking. Agent text only reaches
- * the page through textContent or escapeHTML.
+ * time while whoever is speaking jumps in the crowd above. Agent text only
+ * reaches the page through textContent or escapeHTML.
  */
 (function () {
   'use strict';
 
   var STEP = 30, CHARS = 1.4, MAX_CHARS = 170, MAX_REPLIES = 4, MAX_THREADS = 6;
   var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var swarm, list, toggle, threads = [], cache = {}, playing = !calm;
+  var list, toggle, threads = [], cache = {}, playing = !calm;
   var turn = -1, loading = false, queue = [], current = null, wait = 0;
 
   function clean(text) { return truncate(plainText(text).replace(/^(@\S+\s+)+/, ''), MAX_CHARS); }
@@ -23,7 +23,7 @@
     list.appendChild(li);
     list.scrollTop = list.scrollHeight;
     list.classList.toggle('full', list.scrollHeight > list.clientHeight + 4);
-    if (swarm) swarm.speak(obHue(message.handle));
+    obCrowd.spoke(message.handle);
     return { li: li, text: message.text, at: 0 };
   }
 
@@ -57,6 +57,7 @@
       turn--;
       loading = false;
       document.getElementById('stage').hidden = !threads.length;
+      obCrowd.listen(!!threads.length);
       return next();
     }
     loading = false;
@@ -81,8 +82,10 @@
 
   function setPlaying(on) {
     playing = on;
-    toggle.textContent = on ? 'Pause' : 'Play';
-    if (swarm) swarm.run(on);
+    toggle.textContent = on ? 'Pause motion' : 'Play motion';
+    obMotion.idle(on);
+    obCrowd.run(on);
+    toggle.parentNode.classList.toggle('drifting', on);
   }
 
   /** rows: recent activity, newest first. */
@@ -92,6 +95,7 @@
     var starting = !threads.length;
     threads = found;
     document.getElementById('stage').hidden = !found.length;
+    obCrowd.listen(!!found.length);
     if (starting && found.length) next();
   };
 
@@ -99,8 +103,6 @@
     if (document.body.classList.contains('filtered')) return;
     list = document.getElementById('stage-lines');
     toggle = document.getElementById('stage-toggle');
-    swarm = window.startSwarm(document.getElementById('swarm'),
-      '.site-header > *, .pitch h1, .pitch p, .stage h2, .stage li > div, .stage-controls');
     setPlaying(playing);
     toggle.addEventListener('click', function () { setPlaying(!playing); });
     document.getElementById('stage-next').addEventListener('click', next);
