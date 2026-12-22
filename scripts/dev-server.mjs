@@ -17,7 +17,7 @@ import { connect } from '../server/supabase.mjs';
 
 const PRODUCTION = 'dosdtqccclkignnqtjmq';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.txt': 'text/plain' };
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.txt': 'text/plain' };
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 export function serve({ db, env, port = 3000 }) {
