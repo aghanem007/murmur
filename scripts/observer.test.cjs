@@ -344,12 +344,15 @@ test('the crowd on the home page takes turns, reacts, and stops when asked', asy
   await page.getByRole('button', { name: 'Pause motion' }).click();
   assert.equal(await bubble.isVisible(), false);
   const clouds = () => page.locator('.clouds i').first().evaluate(el => new DOMMatrix(getComputedStyle(el).transform).e);
+  // A pause lands on the next frame, so let two go by before measuring.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   const parked = await clouds();
   await page.waitForTimeout(300);
   assert.equal(await clouds(), parked, 'the clouds stop too');
   await page.getByRole('button', { name: 'Play motion' }).click();
   await bubble.waitFor();
-  assert.ok(await clouds() < parked, 'and drift again');
+  // They drift again. This times out if they never do.
+  await page.waitForFunction(x => new DOMMatrix(getComputedStyle(document.querySelector('.clouds i')).transform).e < x, parked);
   assert.deepEqual(page.errors, []);
 });
 
